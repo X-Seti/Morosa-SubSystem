@@ -1,4 +1,4 @@
-#this belongs in apps/methods/config.py - Version: 29
+#this belongs in apps/methods/config.py - Version: 30
 # X-Seti - November 17 2026 - Morosa - Morosa Subsystem.
 
 """
@@ -96,7 +96,7 @@ def is_exe(path: str) -> bool: #vers 1
 # ---- machine profiles ----
 HD_SLOTS = 12
 PROFILE_DEFAULT = {"preset": "A500", "cpu": 0, "cpu_name": "", "fast_mb": 0, "pal": True, "rom": "", "ext_rom": "", "xfer": "", "cart": "None", "rtc": False, "bootstrap": "", "df": ["", "", "", ""],
-                   "hd": [""] * HD_SLOTS, "hd_pri": [-i for i in range(HD_SLOTS)], "hd_ss": [""] * HD_SLOTS, "hd_limit": [0] * HD_SLOTS, "hdf_write": False, "addr24": False, "fpu": 3, "clx": 3, "rtg": False, "rtg_mb": 4, "rctrl": False, "blit": 0, "snd_filter": 0, "snd_sep": 100, "mhz": 0, "chipset": "", "c2p": True, "chip_kb": 0, "snd_ch": 4, "snd_bits": 8, "snd_rate": 44100, "snd_out": "qt", "slow_kb": 0, "pause_unfocus": False, "df_write": [False] * 4, "vkeyboard": False, "z2_kb": 0, "z3_kb": 0, "proc_kb": 0, "port0": "mouse", "port1": "joy", "disp_line": 0, "disp_filter": 0, "disp_aspect": 0, "disp_scale": 0, "swapper": [], "hf_heads": 16, "hf_spt": 63, "boards_kb": [], "audio": True, "status": True, "trim": False,
+                   "hd": [""] * HD_SLOTS, "hd_pri": [-i for i in range(HD_SLOTS)], "hd_ss": [""] * HD_SLOTS, "hd_limit": [0] * HD_SLOTS, "hdf_write": False, "addr24": False, "fpu": 3, "clx": 3, "rtg": False, "rtg_mb": 4, "rctrl": False, "blit": 0, "snd_filter": 0, "snd_sep": 100, "mhz": 0, "chipset": "", "c2p": True, "chip_kb": 0, "snd_ch": 4, "snd_bits": 8, "snd_rate": 44100, "snd_out": "qt", "slow_kb": 0, "pause_unfocus": False, "df_write": [False] * 4, "vkeyboard": False, "z2_kb": 0, "z3_kb": 0, "proc_kb": 0, "port0": "mouse", "port1": "joy", "disp_line": 0, "disp_filter": 0, "disp_aspect": 0, "disp_scale": 0, "disp_skip": 0, "swapper": [], "hf_heads": 16, "hf_spt": 63, "boards_kb": [], "audio": True, "status": True, "trim": False,
                    "joykeys": {"up": 16777235, "down": 16777237, "left": 16777234, "right": 16777236, "fire": 16777249, "fire2": 16777251}}
 
 
@@ -186,7 +186,7 @@ def build_machine(profile: dict):  #vers 24
     fast_kb = p["fast_mb"] * 1024
     if p["preset"] == "CD32" and p["cart"] not in ("SX-1", "SX-32", "TF328/TF330/TF360"):
         fast_kb = 0
-    chip_kb = 0 if p["preset"] in ("A3000", "A1200", "A4000", "A4000D", "A4000T", "CD32") else p.get("chip_kb", 0)
+    chip_kb = 0 if p["preset"] in ("A3000", "A1200", "A4000", "A4000D", "CD32") else p.get("chip_kb", 0)
     board_fast = p["preset"] in ("A1200", "CD32") and fast_kb > 0
     m = Amiga(p["preset"], 0 if board_fast else fast_kb, p["pal"], p["cpu"] or None, p.get("addr24", False) or (not p["cpu"] and p["preset"] in ("A1200", "CD32")), p.get("mhz", 0), p.get("chipset", ""), chip_kb, (p["snd_ch"], p["snd_bits"], p["snd_rate"]), p["slow_kb"], (p["port0"], p["port1"]), p["proc_kb"], (0, 1, 1, 2)[p.get("fpu", 3)], p.get("clx", 3))
     if m.akiko:

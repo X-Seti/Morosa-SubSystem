@@ -215,8 +215,11 @@
  * instruction.
  */
 #ifndef M68K_INSTRUCTION_HOOK
-#define M68K_INSTRUCTION_HOOK       M68K_OPT_OFF
-#define M68K_INSTRUCTION_CALLBACK(pc) your_instruction_hook_function(pc)
+#define M68K_INSTRUCTION_HOOK       M68K_OPT_SPECIFY_HANDLER
+extern unsigned char trace_map[4096];
+extern unsigned int trace_ret;
+void trace_hit(unsigned int pc);
+#define M68K_INSTRUCTION_CALLBACK(pc) do { if (trace_map[((pc) >> 12) & 0xFFF] || (pc) == trace_ret) trace_hit(pc); } while (0)
 #endif
 
 

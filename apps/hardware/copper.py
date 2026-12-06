@@ -36,13 +36,13 @@ class Copper:
     def write(self, off: int, v: int) -> bool:  #vers 1
         v &= 0xFFFF
         if off == 0x080:
-            self.lc1 = self.lc1 & 0xFFFF | (v & 0x1F) << 16
+            self.lc1 = self.lc1 & 0xFFFF | (v & 0x7F) << 16
         elif off == 0x082:
-            self.lc1 = self.lc1 & 0x1F0000 | v & 0xFFFE
+            self.lc1 = self.lc1 & 0x7F0000 | v & 0xFFFE
         elif off == 0x084:
-            self.lc2 = self.lc2 & 0xFFFF | (v & 0x1F) << 16
+            self.lc2 = self.lc2 & 0xFFFF | (v & 0x7F) << 16
         elif off == 0x086:
-            self.lc2 = self.lc2 & 0x1F0000 | v & 0xFFFE
+            self.lc2 = self.lc2 & 0x7F0000 | v & 0xFFFE
         elif off == 0x088:
             self.jump(1)
         elif off == 0x08A:

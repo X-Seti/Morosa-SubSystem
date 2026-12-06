@@ -46,9 +46,9 @@ class DiskDMA:
 
     def write(self, off: int, v: int) -> bool:  #vers 1
         if off == 0x020:
-            self.pt = self.pt & 0xFFFF | (v & 0x1F) << 16
+            self.pt = self.pt & 0xFFFF | (v & 0x7F) << 16
         elif off == 0x022:
-            self.pt = self.pt & 0x1F0000 | v & 0xFFFE
+            self.pt = self.pt & 0x7F0000 | v & 0xFFFE
         elif off == 0x024:
             if not v & 0x8000:
                 self.on = self.armed = False

@@ -1,4 +1,4 @@
-#this belongs in apps/hardware/blitter.py - Version: 6
+#this belongs in apps/hardware/blitter.py - Version: 8
 # X-Seti - November 17 2026 - Morosa - Morosa Blitter.
 
 """
@@ -40,11 +40,15 @@ class Blitter:
         self.zero = True
         self.sizv = 0
         self.mode, self.wait = 0, 0
-        self.log = deque(maxlen=64)
+        self.log = deque(maxlen=512)
+        self.pcfn = None
+        self.plog = deque(maxlen=48)
         self.irq_due = False
 
-    def write(self, off: int, v: int) -> bool:  #vers 2
+    def write(self, off: int, v: int) -> bool:  #vers 3
         v &= 0xFFFF
+        if off in PTRS or off == 0x058:
+            self.plog.append((off, v, self.pcfn() if self.pcfn else 0))
         if off in REGS:
             if REGS[off] in ("cmod", "bmod", "amod", "dmod"):
                 v &= 0xFFFE
@@ -53,7 +57,7 @@ class Blitter:
         elif off in PTRS:
             name, high = PTRS[off]
             cur = getattr(self, name)
-            setattr(self, name, (cur & 0xFFFF | (v & (0x1F if self.ecs else 7)) << 16) if high else (cur & 0x1F0000 | v & 0xFFFE))
+            setattr(self, name, (cur & 0xFFFF | (v & (0x7F if self.ecs else 7)) << 16) if high else (cur & 0x7F0000 | v & 0xFFFE))
         elif off == 0x058:
             self.start(v & 0x3F or 64, v >> 6 or 1024)
         elif off == 0x05C and self.ecs:
@@ -79,9 +83,9 @@ class Blitter:
                 out |= (a if i & 4 else ~a) & (b if i & 2 else ~b) & (c if i & 1 else ~c)
         return out & 0xFFFF
 
-    def start(self, width: int, height: int) -> None:  #vers 4
+    def start(self, width: int, height: int) -> None:  #vers 5
         self.log.append((self.con0, self.con1, self.afwm, self.alwm, self.apt, self.bpt, self.cpt, self.dpt,
-                         self.amod, self.bmod, self.cmod, self.dmod, width, height, self.busy))
+                         self.amod, self.bmod, self.cmod, self.dmod, width, height, self.busy, self.pcfn() if self.pcfn else 0))
         self.busy = True
         self.zero = True
         if self.con1 & 1:

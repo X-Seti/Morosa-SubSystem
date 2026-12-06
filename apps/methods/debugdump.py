@@ -1,4 +1,4 @@
-#this belongs in apps/methods/debugdump.py - Version: 3
+#this belongs in apps/methods/debugdump.py - Version: 8
 # X-Seti - November 23 2026 - Morosa - Display State Dump.
 
 """
@@ -8,6 +8,7 @@ Morosa Debugdump - writes cpu registers, display registers, sprite state and the
 ##Methods list -
 # _scalars
 # _copper_list
+# _trace_lines
 # chip_picture
 # dump_text
 # next_name
@@ -77,7 +78,26 @@ def chip_picture(m):  #vers 1
     return 16 * n, rows, table[idx].tobytes()
 
 
-def dump_text(m) -> str:  #vers 5
+def _trace_lines(m, last: int = 100) -> list:  #vers 3
+    """Exec alloc and free calls from the CPU trace, newest last."""
+    core = m.cpu.core
+    if not hasattr(core, "trace_get"):
+        return ["  not built"]
+    names = ("AllocMem", "FreeMem", "AllocVec", "FreeVec", "AllocAbs")
+    out = []
+    for seq, i, d0, d1, a0, a1, ret, res in core.trace_get():
+        if i == 1:
+            hit = a1 and d0 >= 0x40
+        elif i == 3:
+            hit = a1 != 0
+        else:
+            hit = d0 >= 0x40
+        if hit:
+            out.append(f"  {seq} {names[i]} size {d0:X} flags {d1:X} a1 {a1:08X} ret {ret:08X} result {res:08X}")
+    return (out[-last:] if last else out) or ["  none recorded"]
+
+
+def dump_text(m) -> str:  #vers 9
     """Everything needed to see why a line is drawn wrong."""
     a, d, c = m.agnus, m.agnus.denise, m.agnus.copper
     t = [f"frame {a.frames} vpos {a.vpos} lines {a.lines} lof {a.lof}", "cpu"]
@@ -108,9 +128,20 @@ def dump_text(m) -> str:  #vers 5
     t += _scalars(c)
     t.append("blitter")
     t += _scalars(a.blitter)
-    t.append("blit log: con0 con1 afwm alwm apt bpt cpt dpt amod bmod cmod dmod w h busy")
-    for b in a.blitter.log:
-        t.append("  " + " ".join(f"{x:X}" if i < 8 else str(x) for i, x in enumerate(b)))
+    t.append("blit log: con0 con1 afwm alwm apt bpt cpt dpt amod bmod cmod dmod w h busy pc")
+    for b in list(a.blitter.log)[-64:]:
+        t.append("  " + " ".join(f"{x:X}" if i < 8 or i == 15 else str(x) for i, x in enumerate(b)))
+    lo = min(a.pt0[i] & a.mask for i in range(max(1, d.nplanes())))
+    hi = max(a.pt0[i] & a.mask for i in range(max(1, d.nplanes()))) + max(a.rows0, 1) * abs(2 * a._fetch_n() + a.bpl1mod)
+    t.append(f"blits writing screen {lo:06X}-{hi:06X} (dpt, rows, row bytes, dmod, pc)")
+    for b in list(a.blitter.log):
+        dpt, dmod, w, h = b[7], b[11], b[12], b[13]
+        if b[0] & 0x100 and dpt < hi and dpt + h * (2 * w + abs(dmod)) > lo:
+            t.append(f"  {' '.join(f'{x:X}' for x in b[:8])} amod {b[8]} bmod {b[9]} cmod {b[10]} dmod {dmod} w {w} h {h} pc {b[15]:08X}")
+    t.append("blitter pointer writes: reg value pc (reg 54/56 dpt, 4C/4E bpt, 50/52 apt, 48/4A cpt, 58 size)")
+    t += [f"  {o:03X} {v:04X} {pc:08X}" for o, v, pc in a.blitter.plog]
+    t.append("exec chip memory calls: seq call size flags a1 caller result")
+    t += _trace_lines(m)
     t.append("sprite pointers and state")
     t += [f"  spr{n} ptr {a.sprpt[n]:06X} {a.sprstate[n]} pos {d.spr[n]['pos']:04X} ctl {d.spr[n]['ctl']:04X}" for n in range(8)]
     t.append("bitplane pointers")

@@ -1,4 +1,4 @@
-#this belongs in apps/gui/screen.py - Version: 18
+#this belongs in apps/gui/screen.py - Version: 23
 # X-Seti - November 17 2026 - Morosa - Morosa Machine Screen.
 
 """
@@ -89,7 +89,7 @@ class MachineScreen(QWidget):
         self.snd_out = snd_out
         self.auto_paused = False
         self.vk = None
-        self.view = {"line": 0, "filter": 0, "aspect": 0, "scale": 0, **(view or {})}
+        self.view = {"line": 0, "filter": 0, "aspect": 0, "scale": 0, "skip": 1, **(view or {})}
         self.last = None
         self.captured = False
         self.mx = self.my = 0.0
@@ -253,7 +253,7 @@ class MachineScreen(QWidget):
         (d / f"prof{n:02d}.txt").write_text(out.getvalue(), encoding="utf-8")
         self.note, self.note_until = f"Saved prof{n:02d}", time.monotonic() + 2.0
 
-    def state_dump(self) -> None:  #vers 2
+    def state_dump(self) -> None:  #vers 6
         """Save picture, chip RAM picture and display state as dumps/dumpNN."""
         from apps.methods import debugdump
         d = config.ROOT / "dumps"
@@ -264,6 +264,13 @@ class MachineScreen(QWidget):
         pic = debugdump.chip_picture(self.m)
         if pic:
             QImage(pic[2], pic[0], pic[1], pic[0] * 4, QImage.Format.Format_RGB32).save(str(d / f"{stem}_chip.png"))
+        (d / f"{stem}_chip.bin").write_bytes(bytes(self.m.agnus.chip))
+        if self.m.fast_base and len(self.m.fast.buf):
+            (d / f"{stem}_fast.bin").write_bytes(bytes(self.m.fast.buf))
+        for bd in (*self.m.z2, *self.m.z3):
+            if getattr(bd, "base", None) is not None and hasattr(bd, "ram"):
+                (d / f"{stem}_board{bd.base:X}.bin").write_bytes(bytes(bd.ram.buf))
+        (d / f"{stem}_exec.txt").write_text("\n".join(debugdump._trace_lines(self.m, 0)), encoding="utf-8")
         self.note, self.note_until = f"Saved {stem}", time.monotonic() + 2.0
         self.update()
 
@@ -321,7 +328,7 @@ class MachineScreen(QWidget):
         last, self._wlast = getattr(self, "_wlast", now), now
         return now != last
 
-    def _frame(self) -> None:  #vers 5
+    def _frame(self) -> None:  #vers 7
         n = self._due()
         if not n:
             return
@@ -337,7 +344,11 @@ class MachineScreen(QWidget):
                 self.m.paula.samples.clear()
                 if not self._busy():
                     break
-        self.m.run_frame()
+        self._tick = getattr(self, "_tick", 0) + 1
+        skip = self.view.get("skip", 1)
+        self._still = getattr(self, "_still", 0) + 1 if skip == 4 and self.m.agnus.static else 0
+        draw = self._still % 50 == 0 if skip == 4 else self._tick % skip == 0
+        self.m.run_frame(not draw)
         self.fcount += 1
         if getattr(self, "_prof", None) is not None:
             self._pn += 1
@@ -349,6 +360,11 @@ class MachineScreen(QWidget):
         if self.status:
             for k, v in self.m.activity().items():
                 self.hold[k] = 8 if v else max(0, self.hold.get(k, 0) - 1)
+        if not draw:
+            self._pump()
+            if self._tick % 5 == 0:
+                self.update()
+            return
         w, h, data = self.m.framebuffer()
         if self.trim:
             self.boxes = (self.boxes + [self.m.display_box()])[-25:]

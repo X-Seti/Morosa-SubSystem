@@ -1,4 +1,4 @@
-#this belongs in apps/gui/settings_pages.py - Version: 2
+#this belongs in apps/gui/settings_pages.py - Version: 3
 # X-Seti - November 22 2026 - Morosa - Settings Page Helpers.
 
 """
@@ -6,6 +6,7 @@ Morosa Emulation Pages - SVG page icons and greyed placeholder pages for options
 """
 
 ##Methods list -
+# STANDARD_RAM
 # page_icon
 # quick_configs
 # stub_group
@@ -45,16 +46,21 @@ def page_icon(kind: str, color: str) -> QIcon:  #vers 1
     return QIcon(pm)
 
 
-def quick_configs(model: str, chip_kb: int) -> list:  #vers 1
-    """Quickstart configs for a model: (label, cpu, fast MB); cpu 0 keeps the model default."""
+STANDARD_RAM = {"A500": (0, 512), "A3000": (16, 0), "A1200": (0, 0), "A4000": (16, 0), "A4000D": (16, 0), "A4000T": (16, 0)}
+
+
+def quick_configs(model: str, chip_kb: int) -> list:  #vers 3
+    """Quickstart configs for a model: (label, cpu, fast MB, slow KB); cpu 0 keeps the model default."""
     chip = f"{chip_kb // 1024} MB" if chip_kb >= 1024 else f"{chip_kb} KB"
-    out = [(f"Default, {chip} Chip", 0, 0)]
+    fast, slow = STANDARD_RAM.get(model, (0, 0))
+    std = f"Standard RAM, {chip} Chip" + (f" + {fast} MB Fast" if fast else "") + (f" + {slow} KB Slow" if slow else "")
+    out = [(std, 0, fast, slow)]
+    if fast or slow:
+        out.append((f"Chip only, {chip} Chip", 0, 0, 0))
     if model in ("A500", "A500+", "A600", "A2000", "A1000"):
-        out.append((f"{chip} Chip + 8 MB Fast", 0, 8))
+        out.append((f"{chip} Chip + 8 MB Fast", 0, 8, 0))
     elif model == "A1200":
-        out += [(f"{chip} Chip + 8 MB Fast", 0, 8), ("68030, 2 MB Chip + 8 MB Fast", 68030, 8), ("68040, 2 MB Chip + 16 MB Fast", 68040, 16)]
-    elif model.startswith("A4000") or model == "A3000":
-        out.append((f"{chip} Chip + 16 MB Fast", 0, 16))
+        out += [(f"{chip} Chip + 8 MB Fast", 0, 8, 0), ("68030, 2 MB Chip + 8 MB Fast", 68030, 8, 0), ("68040, 2 MB Chip + 16 MB Fast", 68040, 16, 0)]
     return out
 
 

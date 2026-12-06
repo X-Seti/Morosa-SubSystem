@@ -1,4 +1,4 @@
-#this belongs in apps/gui/settings.py - Version: 40
+#this belongs in apps/gui/settings.py - Version: 51
 # X-Seti - November 17 2026 - Morosa - Settings Editor.
 
 """
@@ -38,7 +38,9 @@ Morosa Emulation - standalone editor for machine profiles and the AmiSys folder;
 # SettingsWindow._swap_insert
 # SettingsWindow._swap_remove
 # SettingsWindow._quick_apply
+# SettingsWindow._proc_state
 # SettingsWindow._quick_models
+# SettingsWindow._quick_sync
 # SettingsWindow._pick
 # SettingsWindow._reload
 # SettingsWindow._responsive
@@ -137,14 +139,14 @@ MODEL_RULES = {
               "hd_units": range(2, 9), "rom": "Kickstart 1.2 or 1.3 (2.0 on later revisions)", "exp": "Zorro II slots", "slow": "Slow RAM (on board)", "ports": A2000_PORTS, "hd": True,
               "tip": "A2000: 512 KB to 1 MB Chip RAM, 2 MB with a later Agnus."},
     "A600": {"cpus": ("Preset", "68000", "68010"), "chips": (0, 1024, 2048), "hide": ("z3", "proc", "rtg", "c2p", "addr24", "fpu"), "lock": ("chipset",),
-             "hd_units": range(0, 2), "rom": "Kickstart 2.05 (37.299, 37.300 or 37.350)", "exp": "Trapdoor and PCMCIA", "slow": "Trapdoor RAM", "ports": A600_PORTS, "hd": True,
+             "hd_units": range(0, 2), "rom": "Kickstart 2.05 (37.299, 37.300 or 37.350)", "exp": "PCMCIA", "slow": "Trapdoor RAM", "ports": A600_PORTS, "hd": True,
              "tip": "A600: 1 MB Chip RAM, 2 MB with the trapdoor RAM as chip."},
     "A3000": {"cpus": ("Preset", "68030", "68040", "68060"), "chips": (0, 2048), "hide": ("slow", "c2p", "addr24"), "lock": ("chipset",), "fast": "Motherboard Fast RAM",
               "hd_units": range(2, 9), "rom": "512 KB Kickstart ROM, or SuperKickstart loaded from disk", "exp": "Zorro III slots", "slow": "Slow RAM", "ports": A3000_PORTS, "hd": True,
               "tip": "A3000: ECS, 2 MB Chip RAM."},
     "A1200": {"cpus": ("Preset", "68EC020", "68020", "68EC030", "68030", "68EC040", "68LC040", "68040", "68EC060", "68LC060", "68060"), "chips": (0, 2048),
               "hide": ("slow", "z3", "rtg", "c2p"), "lock": ("chipset",), "fast": "Trapdoor RAM", "hd_units": range(0, 2),
-              "rom": "Kickstart 3.0 (early units) or 3.1", "exp": "Trapdoor and PCMCIA", "slow": "Slow RAM", "ports": A1200_PORTS, "hd": True,
+              "rom": "Kickstart 3.0 (early units) or 3.1", "exp": "PCMCIA", "slow": "Slow RAM", "ports": A1200_PORTS, "hd": True,
               "tip": "A1200: AGA, 2 MB Chip RAM."},
     "CD32": {"cpus": ("Preset", "68EC020", "68EC030", "68030", "68EC060", "68LC060", "68060"), "chips": (0, 2048), "hide": ("slow", "z3", "rtg"), "lock": ("chipset",),
              "fast": "Expansion RAM", "hd_units": range(0, 2),
@@ -153,15 +155,15 @@ MODEL_RULES = {
     "A4000": {"cpus": ("Preset", "68EC030", "68030", "68040", "68060"), "chips": (0, 2048), "hide": ("slow", "c2p", "addr24"), "lock": ("chipset",),
               "fast": "Motherboard Fast RAM", "hd_units": range(0, 2), "rom": "Kickstart 3.0 (512 KB), upgradable to 3.1", "exp": "Zorro III slots",
               "slow": "Slow RAM", "ports": A4000_PORTS, "hd": True, "tip": "A4000: AGA, 2 MB Chip RAM."},
-    "A4000T": {"cpus": ("Preset", "68040", "68060"), "chips": (0, 2048), "hide": ("slow", "c2p", "addr24"), "lock": ("chipset",),
+    "A4000T": {"cpus": ("Preset", "68040", "68060"), "chips": (0, 2048, 8192), "hide": ("slow", "c2p", "addr24"), "lock": ("chipset",),
                "fast": "Motherboard Fast RAM", "hd_units": range(0, 9), "rom": "Kickstart 3.1", "exp": "Zorro III slots",
-               "slow": "Slow RAM", "ports": A4000T_PORTS, "hd": True, "tip": "A4000T: AGA, 2 MB Chip RAM."},
+               "slow": "Slow RAM", "ports": A4000T_PORTS, "hd": True, "tip": "A4000T: AGA, 2 MB Chip RAM, 8 MB optional."},
     "A500": {"cpus": ("Preset", "68000", "68010"), "chips": (0, 512, 1024), "hide": ("z3", "proc", "rtg", "c2p", "addr24", "fpu"),
              "rom": "Kickstart 1.2 or 1.3", "exp": "Side expansion port", "slow": "Trapdoor RAM (A501)", "ports": A500_PORTS, "hd": True,
              "tip": "A500: 512 KB, 1 MB with a Fat Agnus."},
 }
 DEFAULT_CPU = {"A1200": "68EC020", "CD32": "68EC020"}
-FIXED_CHIP = ("A3000", "A1200", "A4000", "A4000D", "A4000T", "CD32")
+FIXED_CHIP = ("A3000", "A1200", "A4000", "A4000D", "CD32")
 CPU_VARIANT = {"68EC020": (True, None), "68EC030": (False, None), "68EC040": (False, 0), "68LC040": (False, 0), "68EC060": (False, 0), "68LC060": (False, 0)}  # 24-bit, fpu
 
 
@@ -200,7 +202,7 @@ class SettingsWindow(QMainWindow):
 
     SPEEDS = (0, 7, 14, 25, 50)
 
-    def __init__(self):  #vers 5
+    def __init__(self):  #vers 7
         super().__init__()
         self.setWindowTitle("Morosa Emulation")
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -233,6 +235,9 @@ class SettingsWindow(QMainWindow):
         self.disp_line.addItems(["Single", "Scanlines"])
         self.disp_filter.addItems(["Nearest", "Smooth"])
         self.disp_aspect.addItems(["Fill window", "4:3", "16:9"])
+        self.disp_skip = QComboBox()
+        self.disp_skip.addItems(["Every frame", "Every 2nd frame", "Every 3rd frame", "Only when changed"])
+        self.disp_skip.setToolTip("Draw fewer pictures; the Amiga still runs at full speed. Only when changed skips still screens.")
         self.disp_scale = QComboBox()
         self.disp_scale.addItems(["Fit window", "x2", "x3", "x4"])
         self.disp_scale.setToolTip("x1 is one Amiga low-res pixel; window resizes to fit")
@@ -261,7 +266,7 @@ class SettingsWindow(QMainWindow):
         self.proc.addItems(["None", "4 MB", "8 MB", "16 MB", "32 MB", "64 MB", "128 MB", "256 MB"])
         self.vkbd = QCheckBox("Show the virtual keyboard when the machine starts")
         self.chip = QComboBox()
-        self.chip.addItems(["Preset", "256 KB", "512 KB", "1 MB", "2 MB"])
+        self.chip.addItems(["Default", "256 KB", "512 KB", "1 MB", "2 MB", "8 MB"])
         self.c2p = QCheckBox("Chunky to planar")
         self.c2p.setChecked(True)
         self.chipset = QComboBox()
@@ -441,7 +446,7 @@ class SettingsWindow(QMainWindow):
         grid.setRowStretch(2, 1)
         return w
 
-    def _page_ram(self) -> QWidget:  #vers 4
+    def _page_ram(self) -> QWidget:  #vers 5
         w = QWidget()
         grid = QGridLayout(w)
         mg = QGroupBox("Memory")
@@ -457,12 +462,17 @@ class SettingsWindow(QMainWindow):
         ol.addRow("Z2 Fast", self.z2)
         ol.addRow("Z3 Fast", self.z3)
         ol.addRow("Processor slot Fast", self.proc)
+        self.addr24_ram = QCheckBox("24-bit addressing selected")
+        self.addr24_ram.setChecked(self.addr24.isChecked())
+        self.addr24_ram.toggled.connect(self.addr24.setChecked)
+        self.addr24.toggled.connect(self.addr24_ram.setChecked)
+        ol.addRow("", self.addr24_ram)
         ol.addRow("", QLabel("Motherboard Fast is the Fast RAM box"))
         grid.addWidget(og, 0, 1)
         grid.setRowStretch(1, 1)
         return w
 
-    def _page_display(self) -> QWidget:  #vers 2
+    def _page_display(self) -> QWidget:  #vers 3
         w = QWidget()
         grid = QGridLayout(w)
         sg = QGroupBox("Screen")
@@ -471,7 +481,8 @@ class SettingsWindow(QMainWindow):
         sl.addRow("Filter", self.disp_filter)
         sl.addRow("Aspect", self.disp_aspect)
         sl.addRow("Upscale", self.disp_scale)
-        for c in (self.disp_line, self.disp_filter, self.disp_aspect, self.disp_scale):
+        sl.addRow("Redraw", self.disp_skip)
+        for c in (self.disp_line, self.disp_filter, self.disp_aspect, self.disp_scale, self.disp_skip):
             c.currentIndexChanged.connect(self._apply_view)
         sl.addRow("", QLabel("Auto trim is in [Settings]"))
         grid.addWidget(sg, 0, 0)
@@ -599,7 +610,7 @@ class SettingsWindow(QMainWindow):
         """Read-only summary of the settings in the form."""
         model = self.preset.currentText()
         chip = PRESETS[model][2] if model in PRESETS else 0
-        chip = (0, 256, 512, 1024, 2048)[self.chip.currentIndex()] or chip
+        chip = (0, 256, 512, 1024, 2048, 8192)[self.chip.currentIndex()] or chip
         chipset = ("preset", "OCS", "ECS")[self.chipset.currentIndex()]
         rows = (("Model", model), ("CPU", (str(DEFAULT_CPU.get(model, PRESETS[model][0])) if self.cpu.currentIndex() == 0 and model in PRESETS else self.cpu.currentText()) + (", 24-bit" if self.addr24.isChecked() else "") + f", {self.speed.currentText()}"),
                 ("Chipset", chipset if chipset != "preset" else PRESETS.get(model, (0, "", 0))[1].upper()), ("Video", self.pal.currentText()),
@@ -645,6 +656,8 @@ class SettingsWindow(QMainWindow):
         self.qconf = QComboBox()
         self.qconf.activated.connect(self._quick_apply)
         self.preset.currentTextChanged.connect(self._quick_models)
+        for sig in (self.preset.currentTextChanged, self.cpu.currentIndexChanged, self.addr24.toggled):
+            sig.connect(self._proc_state)
         form.addRow("Config", self.qconf)
         self.qdf = []
         for i in range(2):
@@ -669,7 +682,7 @@ class SettingsWindow(QMainWindow):
         outer.addStretch(1)
         return w
 
-    def _model_labels(self, model: str) -> None:  #vers 5
+    def _model_labels(self, model: str) -> None:  #vers 7
         """Show only what the chosen model had; see MODEL_RULES."""
         r = MODEL_RULES.get({"A4000D": "A4000"}.get(model, model))
         if hasattr(self, "rtc") and hasattr(self, "nav") and self.nav.count() >= 12:
@@ -679,14 +692,21 @@ class SettingsWindow(QMainWindow):
         if model in PRESETS:
             self.cpu.setItemText(0, f"{DEFAULT_CPU.get(model, PRESETS[model][0])} (model default)")
         exp = r["exp"] if r else "Expansions"
+        if hasattr(self, "ram_exp_form"):
+            self.ram_exp_form.labelForField(self.z2).setText("PCMCIA card" if model == "A1200" else "Z2 Fast")
+            self.z2.model().item(1).setEnabled(model != "A1200")
+            if model == "A1200" and self.z2.currentIndex() == 1:
+                self.z2.setCurrentIndex(0)
         if hasattr(self, "ram_form"):
             self.ram_form.labelForField(self.fast).setText(r.get("fast", f"{exp} RAM") if r else "Fast RAM")
             self.ram_form.labelForField(self.boards).setText(f"{exp} boards" if r else "Zorro RAM boards")
+            self.ram_form.setRowVisible(self.boards, model != "A1200")
             self.ram_form.labelForField(self.slow).setText(r["slow"] if r else "Slow RAM")
             self.ram_form.setRowVisible(self.slow, not r or "slow" not in r["hide"])
             self.ram_form.setRowVisible(self.fast, not r or r.get("ram", True))
             self.ram_exp_form.setRowVisible(self.z3, not r or "z3" not in r["hide"])
             self.ram_exp_form.setRowVisible(self.proc, not r or "proc" not in r["hide"])
+            self.ram_exp_form.setRowVisible(self.addr24_ram, not r or "proc" not in r["hide"])
         if hasattr(self, "zorro_box"):
             self.zorro_box.setTitle(f"{exp} cards" if r else "Zorro cards")
         if hasattr(self, "nav"):
@@ -730,12 +750,12 @@ class SettingsWindow(QMainWindow):
             self.cpu.model().item(i).setEnabled(not r or name in r["cpus"])
         if r and self.cpu.currentIndex() > 0 and self.cpu.currentText() not in r["cpus"]:
             self.cpu.setCurrentIndex(0)
-        for i, kb in enumerate((0, 256, 512, 1024, 2048)):
+        for i, kb in enumerate((0, 256, 512, 1024, 2048, 8192)):
             self.chip.model().item(i).setEnabled(not r or kb in r["chips"])
-        if r and (0, 256, 512, 1024, 2048)[self.chip.currentIndex()] not in r["chips"]:
+        if r and (0, 256, 512, 1024, 2048, 8192)[self.chip.currentIndex()] not in r["chips"]:
             self.chip.setCurrentIndex(0)
 
-    def _quick_models(self, model: str) -> None:  #vers 2
+    def _quick_models(self, model: str) -> None:  #vers 4
         """Fill the Config list for the chosen model; fixed chip RAM models lock it."""
         if model not in PRESETS:
             return
@@ -744,11 +764,34 @@ class SettingsWindow(QMainWindow):
             self.chip.setCurrentIndex(0)
         self.chip.setEnabled(not fixed)
         self._model_labels(model)
+        kb = PRESETS[model][2]
+        self.chip.setItemText(0, f"{kb // 1024} MB (default)" if kb >= 1024 else f"{kb} KB (default)")
         self.chip.setToolTip(f"{model} has 2 MB Chip RAM. More RAM comes from the trapdoor or board slots (Fast RAM)." if fixed else MODEL_RULES.get(model, {}).get("tip", ""))
         self.qconf.clear()
         self.qconf.addItem("Custom", None)
-        for label, cpu, fast in quick_configs(model, PRESETS[model][2]):
-            self.qconf.addItem(label, (cpu, fast))
+        for label, cpu, fast, slow in quick_configs(model, PRESETS[model][2]):
+            self.qconf.addItem(label, (cpu, fast, slow))
+        self.qconf.setCurrentIndex(1)
+        self._quick_apply(1)
+
+    def _proc_state(self, *_a) -> None:  #vers 3
+        """Processor slot RAM: on with 24-bit ticked or a 32-bit CPU; off with the A1200 default CPU."""
+        stock = self.cpu.currentIndex() == 0 and self.preset.currentText() in ("A1200", "CD32")
+        on = self.addr24.isChecked() or not stock
+        if not on:
+            self.proc.setCurrentIndex(0)
+        self.proc.setEnabled(on)
+        self.proc.setToolTip("" if on else "Tick 24-bit addressing or pick a CPU to use this")
+
+    def _quick_sync(self) -> None:  #vers 1
+        """Show the Config entry matching the loaded CPU and RAM, else Custom."""
+        slow = (0, 512, 1024, 1792)[self.slow.currentIndex()]
+        for i in range(1, self.qconf.count()):
+            c, f, sl = self.qconf.itemData(i)
+            if f == self.fast.value() and sl == slow and (c == 0) == (self.cpu.currentIndex() == 0):
+                self.qconf.setCurrentIndex(i)
+                return
+        self.qconf.setCurrentIndex(0)
 
     def _cpu_variant(self, name: str) -> None:  #vers 3
         """EC and LC types set 24-bit and FPU; leaving one resets both."""
@@ -763,12 +806,13 @@ class SettingsWindow(QMainWindow):
             self.addr24.setChecked(False)
             self.fpu[3].setChecked(True)
 
-    def _quick_apply(self, idx: int) -> None:  #vers 1
-        """Apply the chosen Config: CPU and Fast RAM."""
+    def _quick_apply(self, idx: int) -> None:  #vers 2
+        """Apply the chosen Config: CPU, Fast and Slow RAM."""
         v = self.qconf.itemData(idx)
         if v:
             self.cpu.setCurrentIndex(0 if not v[0] else CPUS.index(str(v[0])))
             self.fast.setValue(v[1])
+            self.slow.setCurrentIndex({0: 0, 512: 1, 1024: 2, 1792: 3}[v[2]])
 
     def _tab_rom(self) -> QWidget:  #vers 4
         w = QWidget()
@@ -1064,7 +1108,7 @@ class SettingsWindow(QMainWindow):
             self.list.setCurrentRow(names.index(select) if select in names else 0)
             self._fill(self.list.currentItem().text())
 
-    def _fill(self, name: str) -> None:  #vers 20
+    def _fill(self, name: str) -> None:  #vers 21
         p = self.profiles.get(name)
         if not p:
             return
@@ -1094,13 +1138,14 @@ class SettingsWindow(QMainWindow):
         self.disp_filter.setCurrentIndex(p.get("disp_filter", 0))
         self.disp_aspect.setCurrentIndex(p.get("disp_aspect", 0))
         self.disp_scale.setCurrentIndex(min(3, max(0, p.get("disp_scale", 0))))
+        self.disp_skip.setCurrentIndex(min(3, max(0, p.get("disp_skip", 0))))
         self.snd_out.setCurrentIndex(1 if p.get("snd_out") == "pipewire" else 0)
         self.snd_rate.setCurrentText(str(p.get("snd_rate", 44100)))
         self.snd_bits.setCurrentIndex({8: 0, 16: 1, 24: 2, 32: 3}.get(p.get("snd_bits", 8), 0))
         self.snd_ch.setCurrentText(str(p.get("snd_ch", 4)))
         self.swap.clear()
         self.swap.addItems(p.get("swapper", []))
-        self.chip.setCurrentIndex({256: 1, 512: 2, 1024: 3, 2048: 4}.get(p.get("chip_kb", 0), 0))
+        self.chip.setCurrentIndex({256: 1, 512: 2, 1024: 3, 2048: 4, 8192: 5}.get(p.get("chip_kb", 0), 0))
         self.chipset.setCurrentIndex({"ocs": 1, "ecs": 2}.get(p.get("chipset", ""), 0))
         self.speed.setCurrentIndex(self.SPEEDS.index(p.get("mhz", 0)) if p.get("mhz", 0) in self.SPEEDS else 0)
         self.pal.setCurrentIndex(0 if p["pal"] else 1)
@@ -1130,17 +1175,19 @@ class SettingsWindow(QMainWindow):
             e.setText(v)
         for c, v in zip(self.hd_limit, p["hd_limit"]):
             c.setValue(int(v))
+        self._quick_sync()
+        self._proc_state()
 
-    def _collect(self) -> dict:  #vers 19
+    def _collect(self) -> dict:  #vers 20
         try:
             boards = [int(x) for x in self.boards.text().replace(" ", "").split(",") if x]
         except ValueError:
             raise ValueError("Zorro RAM boards must be numbers in KB")
         return {"preset": self.preset.currentText(), "cpu": 0 if self.cpu.currentIndex() == 0 else cpu_number(self.cpu.currentText()), "cpu_name": "" if self.cpu.currentIndex() == 0 else self.cpu.currentText(),
                 "fast_mb": self.fast.value(), "addr24": self.addr24.isChecked(), "fpu": next(i for i, r in enumerate(self.fpu) if r.isChecked()), "clx": next(i for i, r in enumerate(self.clx) if r.isChecked()), "chipset": ("", "ocs", "ecs")[self.chipset.currentIndex()], "c2p": self.c2p.isChecked(), "z2_kb": (0, 512, 1024, 2048, 4096, 8192)[self.z2.currentIndex()], "z3_kb": (0, 16384, 32768, 65536, 131072, 262144, 524288, 1048576)[self.z3.currentIndex()],
-                "proc_kb": (0, 4096, 8192, 16384, 32768, 65536, 131072, 262144)[self.proc.currentIndex()], "df_write": [not c.isChecked() for c in self.dfwp], "vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "rtg": self.rtg.isChecked(), "blit": int(self.blit[0].isChecked()), "snd_filter": self.snd_filter.currentIndex(), "snd_sep": self.snd_sep.value(), "port0": ("mouse", "joy", "none")[self.port0.currentIndex()], "port1": ("mouse", "joy", "none")[self.port1.currentIndex()], "slow_kb": (0, 512, 1024, 1792)[self.slow.currentIndex()], "disp_line": self.disp_line.currentIndex(), "disp_filter": self.disp_filter.currentIndex(), "disp_aspect": self.disp_aspect.currentIndex(), "disp_scale": self.disp_scale.currentIndex(),
+                "proc_kb": (0, 4096, 8192, 16384, 32768, 65536, 131072, 262144)[self.proc.currentIndex()], "df_write": [not c.isChecked() for c in self.dfwp], "vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "rtg": self.rtg.isChecked(), "blit": int(self.blit[0].isChecked()), "snd_filter": self.snd_filter.currentIndex(), "snd_sep": self.snd_sep.value(), "port0": ("mouse", "joy", "none")[self.port0.currentIndex()], "port1": ("mouse", "joy", "none")[self.port1.currentIndex()], "slow_kb": (0, 512, 1024, 1792)[self.slow.currentIndex()], "disp_line": self.disp_line.currentIndex(), "disp_filter": self.disp_filter.currentIndex(), "disp_aspect": self.disp_aspect.currentIndex(), "disp_scale": self.disp_scale.currentIndex(), "disp_skip": self.disp_skip.currentIndex(),
                 "snd_out": ("qt", "pipewire")[self.snd_out.currentIndex()], "snd_rate": int(self.snd_rate.currentText()),
-                "snd_bits": (8, 16, 24, 32)[self.snd_bits.currentIndex()], "snd_ch": int(self.snd_ch.currentText()), "swapper": [self.swap.item(i).text() for i in range(self.swap.count())], "chip_kb": (0, 256, 512, 1024, 2048)[self.chip.currentIndex()], "mhz": self.SPEEDS[self.speed.currentIndex()], "pal": self.pal.currentIndex() == 0, "rom": self.rom.text(), "ext_rom": self.ext_rom.text(), "xfer": self.xfer.text(), "cart": self.cart.currentText(), "rtc": self.rtc.isChecked(), "bootstrap": self.bootstrap.text(),
+                "snd_bits": (8, 16, 24, 32)[self.snd_bits.currentIndex()], "snd_ch": int(self.snd_ch.currentText()), "swapper": [self.swap.item(i).text() for i in range(self.swap.count())], "chip_kb": (0, 256, 512, 1024, 2048, 8192)[self.chip.currentIndex()], "mhz": self.SPEEDS[self.speed.currentIndex()], "pal": self.pal.currentIndex() == 0, "rom": self.rom.text(), "ext_rom": self.ext_rom.text(), "xfer": self.xfer.text(), "cart": self.cart.currentText(), "rtc": self.rtc.isChecked(), "bootstrap": self.bootstrap.text(),
                 "df": [e.text() for e in self.df], "hd": [e.text() for e in self.hd], "hd_pri": [c.value() for c in self.hd_pri], "hd_ss": [e.text() for e in self.hd_ss], "hd_limit": [c.value() for c in self.hd_limit], "hdf_write": self.hdf_write.isChecked(), "hf_heads": self.hf_heads.value(), "hf_spt": self.hf_spt.value(),
                 "boards_kb": boards, "audio": self.audio.isChecked(), "status": self.status.isChecked(), "trim": self.trim.isChecked(),
                 "joykeys": {a: b.key for a, b in self.joykeys.items() if b.key}}
@@ -1202,9 +1249,9 @@ class SettingsWindow(QMainWindow):
             config.delete_profile(item.text())
             self._reload()
 
-    def _apply_view(self) -> None:  #vers 1
+    def _apply_view(self) -> None:  #vers 2
         """Display options reach open Amiga windows at once."""
-        v = {"line": self.disp_line.currentIndex(), "filter": self.disp_filter.currentIndex(), "aspect": self.disp_aspect.currentIndex(),
+        v = {"line": self.disp_line.currentIndex(), "skip": self.disp_skip.currentIndex() + 1, "filter": self.disp_filter.currentIndex(), "aspect": self.disp_aspect.currentIndex(),
              "scale": (0, 2, 3, 4)[self.disp_scale.currentIndex()]}
         for w in self.screens:
             w.view.update(v)
@@ -1218,7 +1265,7 @@ class SettingsWindow(QMainWindow):
         except (OSError, ValueError, NotImplementedError) as e:
             return QMessageBox.warning(self, "Morosa Emulation", str(e))
         w = MachineScreen(m, self.audio.isChecked(), self.status.isChecked(), self._collect()["joykeys"], self.trim.isChecked(), self._collect()["snd_out"],
-                          {"vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "line": self.disp_line.currentIndex(), "filter": self.disp_filter.currentIndex(), "aspect": self.disp_aspect.currentIndex(), "scale": (0, 2, 3, 4)[self.disp_scale.currentIndex()]})
+                          {"vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "line": self.disp_line.currentIndex(), "skip": self.disp_skip.currentIndex() + 1, "filter": self.disp_filter.currentIndex(), "aspect": self.disp_aspect.currentIndex(), "scale": (0, 2, 3, 4)[self.disp_scale.currentIndex()]})
         w.settings = self
         w.setWindowTitle(f"Morosa {self.preset.currentText()}")
         w.show()

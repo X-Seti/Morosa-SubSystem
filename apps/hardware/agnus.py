@@ -1,4 +1,4 @@
-#this belongs in apps/hardware/agnus.py - Version: 15
+#this belongs in apps/hardware/agnus.py - Version: 16
 # X-Seti - November 17 2026 - Morosa - Morosa Agnus.
 
 """
@@ -8,7 +8,9 @@ Morosa Agnus - beam counter, DMA control, bitplane and sprite fetch; drives Copp
 ##Methods list -
 # Agnus
 # Agnus._cop_write
+# Agnus._fetch_n
 # Agnus._fetch_planes
+# Agnus._plane_sig
 # Agnus._sprites
 # Agnus.line
 # Agnus.window
@@ -18,6 +20,7 @@ Morosa Agnus - beam counter, DMA control, bitplane and sprite fetch; drives Copp
 # Agnus.write_reg
 
 import os
+import zlib
 
 import numpy as np
 
@@ -49,6 +52,8 @@ class Agnus:
         self.diwhigh = None
         self.skip = False
         self.nfetch = self.fetch_n = 0
+        self.sig, self.sprev, self.scur, self.static = 0, 0, 1, False
+        self.pt0, self.rows0 = [0] * 8, 0
         self.ddfstrt, self.ddfstop = 0x38, 0xD0
         self.sprpt = [0] * 8
         self.sprstate = [dict(vstart=0, vstop=0, active=False, ended=False) for _ in range(8)]
@@ -97,10 +102,14 @@ class Agnus:
     def write(self, off: int, v: int) -> None:  #vers 1
         self.write_reg(off & 0x1FE, v & 0xFFFF)
 
+    DISPREGS = frozenset([0x08E, 0x090, 0x092, 0x094, 0x1E4, 0x1FC, 0x1C0, 0x1C8, 0x1DC] + list(range(0x0E0, 0x1C0, 2)))
+
     REGLOG = {0x100: "BPLCON0", 0x08E: "DIWSTRT", 0x090: "DIWSTOP", 0x092: "DDFSTRT", 0x094: "DDFSTOP", 0x108: "BPL1MOD", 0x10A: "BPL2MOD",
               0x1FC: "FMODE", 0x1DC: "BEAMCON0", 0x1C0: "HTOTAL", 0x1C8: "VTOTAL", 0x1E4: "DIWHIGH", 0x106: "BPLCON3"}
 
     def write_reg(self, off: int, v: int) -> None:  #vers 3
+        if off in self.DISPREGS:
+            self.sig = (self.sig * 1000003 + (off << 16 | v) + self.vpos) & 0xFFFFFFFF
         if 0x180 <= off < 0x1C0:
             self.denise.write(off, v)
             return
@@ -136,26 +145,44 @@ class Agnus:
         elif 0x0E0 <= off < 0x100:
             i, hi = (off - 0x0E0) >> 2, not off & 2
             cur = self.bplpt[i]
-            self.bplpt[i] = (cur & 0xFFFF | (v & 0x1F) << 16) if hi else (cur & 0x1F0000 | v & 0xFFFE)
+            self.bplpt[i] = (cur & 0xFFFF | (v & 0x7F) << 16) if hi else (cur & 0x7F0000 | v & 0xFFFE)
         elif 0x120 <= off < 0x140:
             i, hi = (off - 0x120) >> 2, not off & 2
             cur = self.sprpt[i]
-            self.sprpt[i] = (cur & 0xFFFF | (v & 0x1F) << 16) if hi else (cur & 0x1F0000 | v & 0xFFFE)
+            self.sprpt[i] = (cur & 0xFFFF | (v & 0x7F) << 16) if hi else (cur & 0x7F0000 | v & 0xFFFE)
         elif self.copper.write(off, v) or self.blitter.write(off, v):
             pass
         elif (self.inp and self.inp.write(off, v)) or (self.disk and self.disk.write(off, v)) or self.paula.write(off, v) or self.denise.write(off, v):
             pass
 
     # ---- frame ----
-    def _fetch_planes(self):  #vers 6
-        bpu = self.denise.nplanes()
+    def _fetch_n(self) -> int:  #vers 1
+        """Words fetched per bitplane line."""
         mult = self.denise.fetch_mult()
         hires = bool(self.denise.bplcon0 & 0x8040)
-        if not (self.dmacon & DMAEN and self.dmacon & BPLEN) or not bpu:
-            return []
         n = ((self.ddfstop - self.ddfstrt) // (4 * mult if hires else 8 * mult) + (2 if hires and mult == 1 else 1)) * mult
         if self.denise.bplcon0 & 0x40:
             n = ((self.ddfstop - self.ddfstrt) // (2 * mult) + (4 if mult == 1 else 1)) * mult
+        return n
+
+    def _plane_sig(self) -> int:  #vers 1
+        """CRC of the chip RAM span the bitplanes were fetched from this frame."""
+        bpu = self.denise.nplanes()
+        if not (self.dmacon & DMAEN and self.dmacon & BPLEN) or not bpu or self.rows0 <= 0:
+            return 0
+        size, lo, hi = 2 * self._fetch_n(), 1 << 30, 0
+        for i in range(bpu):
+            a0 = self.pt0[i] & self.mask & ~1
+            a1 = a0 + self.rows0 * (size + (self.bpl1mod if i % 2 == 0 else self.bpl2mod))
+            lo, hi = min(lo, a0, a1), max(hi, a0 + size, a1 + size)
+        hi = min(hi, len(self.chip), lo + (8 << 20))
+        return zlib.crc32(memoryview(self.chip)[lo:hi]) if hi > lo else 0
+
+    def _fetch_planes(self):  #vers 7
+        bpu = self.denise.nplanes()
+        if not (self.dmacon & DMAEN and self.dmacon & BPLEN) or not bpu:
+            return []
+        n = self._fetch_n()
         size, chip, mask = 2 * n, self.chip, self.mask
         self.fetch_n, self.nfetch = n, self.nfetch + 1
         offs, rows = [], []
@@ -204,6 +231,7 @@ class Agnus:
                 pos, ctl = head(n)
                 st["vstart"], st["vstop"] = vs(pos, ctl)
                 ds["pos"], ds["ctl"] = pos, ctl
+                self.sig = (self.sig * 1000003 + (n << 40 | pos << 16 | ctl) + vpos) & 0xFFFFFFFF
                 st["ended"] = not (pos or ctl)
                 continue
             if st["ended"]:
@@ -218,11 +246,13 @@ class Agnus:
                 st["ended"] = not (pos or ctl)
                 st["vstart"], st["vstop"] = vs(pos, ctl)
                 ds["pos"], ds["ctl"] = pos, ctl
+                self.sig = (self.sig * 1000003 + (n << 40 | pos << 16 | ctl) + vpos) & 0xFFFFFFFF
                 continue
             if st["active"]:
                 p = self.sprpt[n]
                 self.sprpt[n] = p + 2 * step
                 ds["a"], ds["b"] = data(p)
+                self.sig = (self.sig * 1000003 + (n << 40) + ds["a"] + ds["b"] * 7) & 0xFFFFFFFF
                 ds["armed"] = True
 
     def window(self) -> tuple:  #vers 1
@@ -233,7 +263,7 @@ class Agnus:
             return hs, he | 0x100, vs, ve | (0 if ve & 0x80 else 0x100)
         return hs | (h >> 5 & 1) << 8, he | (h >> 13 & 1) << 8, vs | (h & 7) << 8, ve | (h >> 8 & 7) << 8
 
-    def line(self, cpu_run=None) -> None:  #vers 10
+    def line(self, cpu_run=None) -> None:  #vers 11
         v = self.vpos
         if v == 0:
             self.paula.request(INT_VERTB)
@@ -257,6 +287,8 @@ class Agnus:
             self._sprites(0)
         self.hpos = self.ccl - 2
         hs, he, vs, ve = self.window()
+        if v == vs:
+            self.pt0, self.rows0 = self.bplpt[:], ve - vs
         if self.skip:
             self.denise.cw, self.denise.cw0 = [], {}
         else:
@@ -289,11 +321,15 @@ class Agnus:
             self.lines = 312 if self.beamcon & 0x20 else 262
             self.ccl = CCLOCKS
 
-    def run_frame(self, cpu_run=None) -> None:  #vers 4
+    def run_frame(self, cpu_run=None) -> None:  #vers 5
         self.vpos = 0
         self.nfetch = 0
+        self.sig = 0
         for _ in range(self.lines + (1 if self.lof and not self.beamcon & 0x80 else 0)):
             self.line(cpu_run)
+        s = (self.sig ^ self._plane_sig() * 31 ^ (self.dmacon & 0x3A0) << 8 ^ self.lof << 20 ^ self.denise.bplcon0 << 4) & 0xFFFFFFFF
+        self.sprev, self.scur = self.scur, s
+        self.static = self.scur == self.sprev and not self.denise.bplcon0 & 4
         self.frames += 1
         if self.denise.bplcon0 & 4:
             self.lof = not self.lof

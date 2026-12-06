@@ -1,4 +1,4 @@
-/* this belongs in apps/core/musashi/glue.c - Version: 5 */
+/* this belongs in apps/core/musashi/glue.c - Version: 6 */
 /* X-Seti - Nov 21 2026 - Morosa-SubSystem - Python binding for the Musashi 68k core. */
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
@@ -416,11 +416,86 @@ static PyObject *core_set_fpu(Core *self, PyObject *args) {
     Py_RETURN_NONE;
 }
 
+
+/* Exec memory trace: records calls at watched entry points; returns D0 of allocs. */
+unsigned char trace_map[4096];
+unsigned int trace_ret = 0;
+static unsigned int trace_pc[8];
+static int trace_n = 0, trace_pend = -1;
+typedef struct { uint32_t seq, id, d0, d1, a0, a1, ret, res; } TraceRec;
+#define TRACE_N 16384
+static TraceRec trace_ring[TRACE_N];
+static uint32_t trace_seq = 0;
+
+void trace_hit(unsigned int pc)
+{
+    int i;
+    if (pc == trace_ret && trace_pend >= 0) {
+        trace_ring[trace_pend].res = m68k_get_reg(NULL, M68K_REG_D0);
+        trace_pend = -1;
+        trace_ret = 0;
+    }
+    for (i = 0; i < trace_n; i++) {
+        if (pc == trace_pc[i]) {
+            TraceRec *r = &trace_ring[trace_seq % TRACE_N];
+            r->seq = trace_seq++;
+            r->id = i;
+            r->d0 = m68k_get_reg(NULL, M68K_REG_D0);
+            r->d1 = m68k_get_reg(NULL, M68K_REG_D1);
+            r->a0 = m68k_get_reg(NULL, M68K_REG_A0);
+            r->a1 = m68k_get_reg(NULL, M68K_REG_A1);
+            r->ret = m68k_read_memory_32(m68k_get_reg(NULL, M68K_REG_A7));
+            r->res = 0;
+            if (i == 0 || i == 2 || i == 4) {
+                trace_pend = (int)((trace_seq - 1) % TRACE_N);
+                trace_ret = r->ret;
+            }
+            return;
+        }
+    }
+}
+
+static PyObject *core_set_trace(Core *self, PyObject *args)
+{
+    PyObject *l, *it;
+    Py_ssize_t i, n;
+    if (!PyArg_ParseTuple(args, "O", &l))
+        return NULL;
+    n = PyList_Size(l);
+    if (n < 0 || n > 8)
+        return NULL;
+    memset(trace_map, 0, sizeof trace_map);
+    trace_n = (int)n;
+    trace_pend = -1;
+    trace_ret = 0;
+    for (i = 0; i < n; i++) {
+        it = PyList_GetItem(l, i);
+        trace_pc[i] = (unsigned int)PyLong_AsUnsignedLong(it);
+        trace_map[(trace_pc[i] >> 12) & 0xFFF] = 1;
+    }
+    Py_RETURN_NONE;
+}
+
+static PyObject *core_trace_get(Core *self, PyObject *args)
+{
+    PyObject *out = PyList_New(0);
+    uint32_t i, n = trace_seq < TRACE_N ? trace_seq : TRACE_N;
+    for (i = trace_seq - n; i != trace_seq; i++) {
+        TraceRec *r = &trace_ring[i % TRACE_N];
+        PyObject *t = Py_BuildValue("(IIIIIIII)", r->seq, r->id, r->d0, r->d1, r->a0, r->a1, r->ret, r->res);
+        PyList_Append(out, t);
+        Py_DECREF(t);
+    }
+    return out;
+}
+
 static PyMethodDef core_methods[] = {
     {"set_fpu", (PyCFunction)core_set_fpu, METH_VARARGS, "0 none, 1 external, 2 internal"},
     {"set_amask", (PyCFunction)core_set_amask, METH_VARARGS, "address mask, 24-bit addressing"},
     {"set_rom", (PyCFunction)core_set_rom, METH_VARARGS, "ROM bytes and base address"},
     {"add_ram", (PyCFunction)core_add_ram, METH_VARARGS, "add_ram(base, buffer)"},
+    {"set_trace", (PyCFunction)core_set_trace, METH_VARARGS, "watch entry addresses: AllocMem FreeMem AllocVec FreeVec AllocAbs"},
+    {"trace_get", (PyCFunction)core_trace_get, METH_NOARGS, "list of (seq, id, d0, d1, a0, a1, ret, res)"},
     {"set_sync", (PyCFunction)core_set_sync, METH_O, "callable(cycles_done) before hooked access"},
     {"reset", (PyCFunction)core_reset, METH_VARARGS, "reset(pc, sp)"},
     {"execute", (PyCFunction)core_execute, METH_VARARGS, "execute(cycles) -> cycles used"},

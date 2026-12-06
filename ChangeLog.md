@@ -171,3 +171,20 @@
 - Nov 25 2026 - Title bar: app icon left of Menu; title shows build number from build.txt.
 - Nov 25 2026 - Settings: size limit per host folder drive (GB); writes past it fail with disk full, Workbench shows limit as volume size.
 - Nov 25 2026 - F10 dump also saves dumpNN_chip.png decoded from chip RAM; shows if glitches are in memory or display.
+- Nov 25 2026 - Settings Screen: Redraw every 1st, 2nd or 3rd frame; skipped frames not drawn, Amiga speed unchanged.
+- Nov 25 2026 - Redraw option Only when changed: still screens are not redrawn; chip RAM, register and sprite signature, 1 s refresh.
+- Nov 25 2026 - F10 dump lists blits writing screen planes with guest PC; blit log holds 512.
+- Nov 25 2026 - F10 also saves dumpNN_chip.bin, full chip RAM, for offline blit replay.
+- Nov 25 2026 - F10 dump lists last 48 blitter pointer and size writes with guest PC.
+- Nov 25 2026 - Exec chip AllocMem/FreeMem trace in CPU core, shown in F10 dump. Rebuild with build_musashi.py.
+- Nov 26 2026 - F10 also saves dumpNN_exec.txt, full chip alloc and free trace.
+- Nov 26 2026 - F10 saves dumpNN_fast.bin; exec trace lists fast RAM calls too.
+- Nov 26 2026 - Config list: Standard RAM entry per model (A3000 and A4000 16 MB Fast), Chip only entry, Slow RAM applied.
+- Nov 26 2026 - A4000T 8 MB Chip option; exec chip MemHeader extended after boot, pointer masks widened to 8 MB.
+- Nov 26 2026 - Chip RAM list shows model default size instead of Preset.
+- Nov 26 2026 - Config list applies Standard RAM on model change; shows matching entry on profile load.
+- Nov 26 2026 - F10 dump also saves Zorro and trapdoor board RAM as dumpNN_boardBASE.bin.
+- Nov 26 2026 - Processor slot Fast greyed on A1200 default CPU unless 24-bit ticked; enabled with another CPU.
+- Nov 26 2026 - RAM page: 24-bit addressing checkbox under Processor slot Fast, linked to the CPU one.
+- Nov 26 2026 - A1200 RAM page: Z2 Fast row labelled Trapdoor and PCMCIA boards.
+- Nov 26 2026 - A1200 RAM: PCMCIA card list 1, 2, 4, 8 MB only; free-text boards box hidden.

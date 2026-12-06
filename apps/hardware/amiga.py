@@ -1,4 +1,4 @@
-#this belongs in apps/hardware/amiga.py - Version: 31
+#this belongs in apps/hardware/amiga.py - Version: 33
 # X-Seti - November 17 2026 - Morosa - Morosa Amiga Hardware.
 
 """
@@ -19,6 +19,8 @@ Morosa Amiga hardware - CPU, memory map and the custom chips wired together as a
 # Amiga._proc_write
 # Amiga._slow_read
 # Amiga._slow_write
+# Amiga._extra_chip
+# Amiga._trace_init
 # Amiga._glue_read
 # Amiga._nv_read
 # Amiga._nv_write
@@ -104,15 +106,16 @@ class Amiga:
 
     def __init__(self, preset: str = "A500", fast_kb: int = 0, pal: bool = True, cpu: int = None, addr24: bool = False, mhz: float = 0, chipset: str = "", chip_kb: int = 0, snd: tuple = (4, 8, 44100), slow_kb: int = 0, ports: tuple = ("mouse", "joy"), proc_kb: int = 0, fpu: int = 2, clx: int = 3):  #vers 16
         model, base_chipset, preset_chip, _ = PRESETS[preset]
-        chip_kb = chip_kb if chip_kb in (256, 512, 1024, 2048) else preset_chip
+        chip_kb = chip_kb if chip_kb in (256, 512, 1024, 2048) or chip_kb == 8192 and preset == "A4000T" else preset_chip
         chipset = chipset if chipset in ("ocs", "ecs") and base_chipset != "aga" else base_chipset
         model = cpu or model
         self.preset, self.chipset = preset, chipset
         self._de03 = 0xFF
         self.bus = Bus(chip_kb * 1024)
+        self.chip_more, self.extra_at = chip_kb > 2048, 100
         self.bus.amask = 0xFFFFFF if model < 68020 or addr24 else 0xFFFFFFFF
         self.bus.open_bus = preset not in ("A3000", "A4000", "A4000D", "A4000T")
-        self.bus.open_ranges = [(0x200000, 0xA00000), (0xC00000, 0xD80000), (0xF00000, 0xF80000), (0x1000000, 0x10000000), (0xDD0000, 0xDE0000)]
+        self.bus.open_ranges = [(0x200000 if chip_kb <= 2048 else 0x800000, 0xA00000), (0xC00000, 0xD80000), (0xF00000, 0xF80000), (0x1000000, 0x10000000), (0xDD0000, 0xDE0000)]
         self.bus.open_value = 0xFFFFFFFF if chipset != "aga" and preset not in MOBO_PRESETS else 0
         self.cpu = M68K(self.bus, model)
         self.cpu.core.set_fpu(fpu)
@@ -140,6 +143,7 @@ class Amiga:
         self.denise = Lisa() if chipset == "aga" else Denise(ecs)
         self.denise.clx_mask = (0, 0x7E00, 0x7FFE, 0x7FFF)[clx]
         self.blitter = Blitter(None, None, ecs=chipset != "ocs" or chip_kb > 512)
+        self.blitter.pcfn = lambda: self.cpu.pc
         self.copper = Copper(None, None, ecs=chipset != "ocs")
         self.agnus = Agnus(self.bus.ram, self.paula, self.denise, self.blitter, self.copper, self.ciaa, self.ciab, pal, chipset)
         self.agnus.disk = DiskDMA(self.agnus.read16, self.agnus.write16, self._spinning, self.paula.request,
@@ -526,8 +530,60 @@ class Amiga:
         self.cpu.irq_level = self.paula.level
         return self.cpu.execute(cycles * self.ratio)
 
-    def run_frame(self, skip: bool = False) -> None:  #vers 5
+    def _extra_chip(self) -> None:  #vers 1
+        """Chip RAM above 2 MB: extend the chip MemHeader once exec is up."""
+        b, size = self.bus, len(self.agnus.chip)
+        self.extra_at = 50
+        eb = b.r32(4)
+        if eb < 0x400 or eb & 1 or b.r32(eb + 0x26) != ~eb & 0xFFFFFFFF:
+            return
+        ml = b.r32(eb + 322)
+        while b.r32(ml):
+            upper, lower, attr = b.r32(ml + 24), b.r32(ml + 20), b.r16(ml + 14)
+            if lower & ~0xFFFF or attr & 0x8002 != 2 or upper >= size:
+                ml = b.r32(ml)
+                continue
+            added = size - upper
+            first = b.r32(ml + 16)
+            b.w32(ml + 24, size)
+            b.w32(ml + 28, b.r32(ml + 28) + added)
+            last = 0
+            while first:
+                last, first = first, b.r32(first)
+            if last:
+                if last + b.r32(last + 4) == upper:
+                    b.w32(last + 4, size - last)
+                else:
+                    b.w32(upper, 0)
+                    b.w32(upper + 4, added)
+                    b.w32(last, upper)
+            break
+        self.chip_more = False
+
+    def _trace_init(self) -> None:  #vers 1
+        """Watch the exec memory calls once ExecBase is valid; retry later if not."""
+        self.trace_at = 300
+        b = self.bus
+        eb = b.r32(4)
+        if eb < 0x400 or eb & 1 or b.r32(eb + 0x26) != ~eb & 0xFFFFFFFF or not hasattr(self.cpu.core, "set_trace"):
+            return
+        t = []
+        for off in (-198, -210, -684, -690, -204):
+            if b.r16(eb + off) != 0x4EF9:
+                return
+            t.append(b.r32(eb + off + 2))
+        self.cpu.core.set_trace(t)
+        self.trace_at = 1 << 30
+
+    def run_frame(self, skip: bool = False) -> None:  #vers 7
         """One frame; skip leaves the picture undrawn to save time."""
+        if self.chip_more:
+            self.extra_at -= 1
+            if self.extra_at <= 0:
+                self._extra_chip()
+        self.trace_at = getattr(self, "trace_at", 600) - 1
+        if self.trace_at <= 0:
+            self._trace_init()
         self.agnus.skip = skip
         self.agnus.run_frame(self._run_cpu)
 
