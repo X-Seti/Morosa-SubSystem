@@ -1,4 +1,4 @@
-#this belongs in apps/utils/depends/appsys_ui_func.py - Version: 11
+#this belongs in apps/utils/depends/appsys_ui_func.py - Version: 17
 # X-Seti - October 20 2026 - IMG Factory 1.6 - Settings Dialog UI
 
 """
@@ -19,6 +19,7 @@ Mixin for SettingsDialog in apps/utils/app_settings_system.py.
 # _create_gadgets_tab
 # _create_sizes_tab
 # _create_interface_tab
+# _create_style_tab
 # _create_localisation_tab
 # _create_panels_tab
 # _create_shadows_tab
@@ -122,6 +123,9 @@ class AppsysUIMixin: #vers 1
         self.interface_tab = self._create_interface_tab()
         self.tabs.addTab(self.interface_tab, "Interface")
 
+        self.style_tab = self._create_style_tab()
+        self.tabs.addTab(self.style_tab, "Style")
+
         self.localisation_tab = self._create_localisation_tab()
         self.tabs.addTab(self.localisation_tab, "Localisation")
 
@@ -146,6 +150,11 @@ class AppsysUIMixin: #vers 1
         reset_btn.clicked.connect(self._reset_to_defaults)
         button_layout.addWidget(reset_btn)
 
+        demo_btn = QPushButton("Demo Window")
+        demo_btn.setToolTip("See a sample app in this theme, with your changes, before applying")
+        demo_btn.clicked.connect(lambda _c=False: self._show_demo_window())
+        button_layout.addWidget(demo_btn)
+
         button_layout.addStretch()
 
         apply_btn = QPushButton("Apply")
@@ -165,9 +174,9 @@ class AppsysUIMixin: #vers 1
         layout.addWidget(content_widget)
 
 
-    def _create_color_picker_tab(self): #vers 11
+    def _create_color_picker_tab(self): #vers 12
         """Create color picker and theme editor tab - Final layout with logical flow"""
-        from apps.utils.app_settings_system import ALPHA_COLOR_KEYS, ColorPickerWidget, PanelControlRow, PanelSectionHeader, ThemeColorEditor
+        from apps.utils.app_settings_system import ALPHA_COLOR_KEYS, ColorPickerWidget, PanelControlRow, PanelSectionHeader, ThemeColorEditor, followed_color
         tab = QWidget()
         _outer = QVBoxLayout(tab)          # VBox so tab fills its container
         _outer.setContentsMargins(0, 0, 0, 0)
@@ -703,16 +712,13 @@ class AppsysUIMixin: #vers 1
                 scroll_layout.addWidget(PanelSectionHeader(sec[1]))
 
             # Normal colour editor row
-            current_value = current_colors.get(color_key, "#ffffff")
-            if color_key == "menu_bg" and color_key not in current_colors:
-                current_value = current_colors.get("bg_secondary", current_value)
-            if color_key == "ribbon_bg" and color_key not in current_colors:     # ribbons use toolbar colour
-                current_value = current_colors.get("toolbar_bg", current_value)
+            current_value = current_colors.get(color_key) or followed_color(current_colors, color_key)
             cs = self.app_settings.current_settings
             alpha = (cs.get("color_alpha", {}).get(color_key, 100)
                      if color_key in ALPHA_COLOR_KEYS else None)
             editor = ThemeColorEditor(color_key, color_name, current_value, self, alpha,
                                       color_key not in cs.get("color_alpha_off", []))
+            editor.show_theme_color(current_colors)
             editor.colorChanged.connect(self._on_theme_color_changed)
             editor.alphaChanged.connect(self._on_color_alpha_changed)
             editor.alphaToggled.connect(self._on_color_alpha_toggled)
@@ -1679,7 +1685,7 @@ class AppsysUIMixin: #vers 1
         left_layout.addWidget(controls_group)
 
         # Quick Themes Group
-        quick_group = QGroupBox("🚀 Quick Themes")
+        quick_group = QGroupBox("Quick Themes")
         quick_group.setAutoFillBackground(True)
         quick_layout = QVBoxLayout(quick_group)
 
@@ -2071,6 +2077,48 @@ Ready for operations..."""
 
         return group
 
+
+    def _create_style_tab(self): #vers 1
+        """Style tab: preset, bevelled controls, Amiga title bar."""
+        from apps.methods.ui_style import style_settings
+        cur = style_settings(self.app_settings.current_settings)
+        widget = QWidget()
+        layout = QVBoxLayout(widget)
+        group = QGroupBox("UI Style")
+        gl = QVBoxLayout(group)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Preset:"))
+        self.style_preset_combo = QComboBox()
+        self.style_preset_combo.addItem("Default", "default")
+        self.style_preset_combo.addItem("Amiga Workbench", "amiga")
+        self.style_preset_combo.setCurrentIndex(1 if cur["ui_style"] == "amiga" else 0)
+        row.addWidget(self.style_preset_combo)
+        row.addStretch()
+        gl.addLayout(row)
+        self.style_bevels_check = QCheckBox("Bevelled controls (raised buttons, sunken fields)")
+        self.style_bevels_check.setChecked(bool(cur["ui_bevels"]))
+        self.style_titlebar_check = QCheckBox("Amiga title bar (close gadget on the left)")
+        self.style_titlebar_check.setChecked(bool(cur["ui_amiga_titlebar"]))
+        gl.addWidget(self.style_bevels_check)
+        gl.addWidget(self.style_titlebar_check)
+        note = QLabel("Amiga Workbench also sets the theme to Amiga Workbench and all fonts to Topaz New.")
+        gl.addWidget(note)
+        layout.addWidget(group)
+        layout.addStretch()
+
+        def preset_changed(i):
+            amiga = self.style_preset_combo.itemData(i) == "amiga"
+            self.style_bevels_check.setChecked(amiga)
+            self.style_titlebar_check.setChecked(amiga)
+            from PyQt6.QtGui import QFont
+            from apps.methods.app_fonts import workshop_font_family
+            for ctl in getattr(self, 'font_controls', {}).values():
+                if amiga:
+                    ctl['family'].setCurrentFont(QFont("Topaz New"))
+                elif ctl['family'].currentFont().family() == "Topaz New":
+                    ctl['family'].setCurrentFont(QFont(workshop_font_family()))
+        self.style_preset_combo.currentIndexChanged.connect(preset_changed)
+        return widget
 
     def _create_interface_tab(self): #vers 5
         """Create interface settings tab - UI display options"""

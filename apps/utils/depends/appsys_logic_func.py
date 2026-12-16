@@ -1,4 +1,4 @@
-#this belongs in apps/utils/depends/appsys_logic_func.py - Version: 13
+#this belongs in apps/utils/depends/appsys_logic_func.py - Version: 15
 # X-Seti - October 20 2026 - IMG Factory 1.6 - Settings Dialog Logic
 
 """
@@ -1402,7 +1402,7 @@ class AppsysLogicMixin: #vers 1
         self.themeChanged.emit(theme_key)
 
 
-    def _load_theme_colors(self, theme_key): #vers 3
+    def _load_theme_colors(self, theme_key): #vers 4
         """Load colors for selected theme into editors — clears undo history."""
         if hasattr(self, "_color_history"): self._color_history.clear()
         _ub = getattr(self, "_dialog_undo_btn", None)
@@ -1410,9 +1410,9 @@ class AppsysLogicMixin: #vers 1
         if theme_key in self.app_settings.themes:
             colors = self.app_settings.themes[theme_key].get("colors", {})
 
-            for color_key, editor in self.color_editors.items():
-                color_value = colors.get(color_key, "#ffffff")
-                editor.set_color(color_value)
+            for editor in self.color_editors.values():
+                editor.show_theme_color(colors)
+            self._modified_colors = {}                   # picking a theme is not an edit
 
 
     def _on_theme_color_changed(self, color_key, hex_value): #vers 2
@@ -1556,7 +1556,7 @@ class AppsysLogicMixin: #vers 1
             )
 
 
-    def _get_dialog_settings(self): #vers 3
+    def _get_dialog_settings(self): #vers 4
         """Collect all settings from dialog controls"""
         settings = {}
 
@@ -1595,6 +1595,17 @@ class AppsysLogicMixin: #vers 1
             tab_map = {0: "both", 1: "icon", 2: "text"}
             settings["tab_content_mode"] = tab_map.get(
                 self.tab_content_mode_combo.currentIndex(), "both")
+
+        # UI style
+        if hasattr(self, 'style_preset_combo'):
+            from apps.methods.ui_style import AMIGA_THEME, style_settings
+            old = style_settings(self.app_settings.current_settings)["ui_style"]
+            preset = self.style_preset_combo.currentData()
+            settings["ui_style"] = preset
+            settings["ui_bevels"] = self.style_bevels_check.isChecked()
+            settings["ui_amiga_titlebar"] = self.style_titlebar_check.isChecked()
+            if preset == "amiga" and old != "amiga":
+                settings["theme"] = AMIGA_THEME
 
         # Window controls
         if hasattr(self, 'custom_gadgets_check'):
@@ -1829,7 +1840,7 @@ class AppsysLogicMixin: #vers 1
         self.accept()
 
 
-    def _save_current_theme(self): #vers 3
+    def _save_current_theme(self): #vers 4
         """Save modifications to the currently selected theme file in themes/"""
         from apps.utils.app_settings_system import THEME_EFFECT_KEYS, store_panel_image
         current_theme_key = self.theme_selector_combo.currentData()
@@ -1847,7 +1858,9 @@ class AppsysLogicMixin: #vers 1
             theme_data["colors"] = {}
 
         for color_key, editor in self.color_editors.items():
-            theme_data["colors"][color_key] = editor.color_input.text()
+            value = editor.edited_value()
+            if value is not None:                        # left-out colours keep following
+                theme_data["colors"][color_key] = value
 
         # Save panel effect, image and transparency settings into theme
         cs = self.app_settings.current_settings
@@ -1882,7 +1895,7 @@ class AppsysLogicMixin: #vers 1
             )
 
 
-    def _save_theme_as(self): #vers 8
+    def _save_theme_as(self): #vers 9
         """Save current theme as a new theme with file dialog - PRESERVES ALL DATA"""
         from apps.utils.app_settings_system import THEME_EFFECT_KEYS, store_panel_image
         from PyQt6.QtWidgets import QInputDialog, QFileDialog, QMessageBox
@@ -1919,8 +1932,9 @@ class AppsysLogicMixin: #vers 1
 
         for color_key, editor in self.color_editors.items():
             # Only update actual color values, preserve everything else in colors section
-            if color_key in theme_data["colors"] or color_key in self.theme_colors:
-                theme_data["colors"][color_key] = editor.color_input.text()
+            value = editor.edited_value()
+            if value is not None and (color_key in theme_data["colors"] or color_key in self.theme_colors):
+                theme_data["colors"][color_key] = value
 
         # Save panel effect, image and transparency settings at theme root level
         cs = self.app_settings.current_settings
