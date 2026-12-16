@@ -1,5 +1,8 @@
 # Morosa ChangeLog
 
+- Dec 16 2026 - App Settings v114: Theme Gallery - previews of your themes and every desktop theme found on this computer, with search and light / dark filter.
+- Dec 16 2026 - App Settings v114: import themes from KDE / Plasma, Kvantum, qt5ct / qt6ct, GTK 2 / 3 / 4, Oomox, Metacity / Marco, xfwm4, Emerald.
+- Dec 16 2026 - App Settings v114: export themes to KDE, Plasma, qt5ct / qt6ct, GTK 3 / 4, Oomox, Metacity / Marco, xfwm4.
 - Dec 16 2026 - App Settings v113 from IMG Factory: Demo Window, theme colours in panel effects, greyed disabled controls, menus and buttons share one colour.
 - Dec 16 2026 - App Settings helper files added to apps/methods; the settings window could not open without them.
 - Nov 17 2026 - Split from TC Workshop into its own repo. Settings editor with machine profiles (JSON). Kickstart 1.3 boots into its idle loop.
