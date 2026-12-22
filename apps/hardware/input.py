@@ -1,8 +1,9 @@
-#this belongs in apps/hardware/input.py - Version: 3
+#this belongs in apps/hardware/input.py - Version: 4
 # X-Seti - November 17 2026 - Morosa - Morosa Keyboard, Mouse and Joystick.
 
 """
-Morosa Input - Amiga keyboard serial protocol on CIA-A, mouse counters and joystick lines.
+Morosa Input - Amiga keyboard serial protocol on CIA-A, mouse counters and joystick lines,
+and the magic mouse: the Amiga pointer follows the desktop pointer, no capture needed.
 """
 
 ##Methods list -
@@ -11,6 +12,11 @@ Morosa Input - Amiga keyboard serial protocol on CIA-A, mouse counters and joyst
 # Keyboard.line
 # Keyboard.press
 # Keyboard.release
+# MagicMouse
+# MagicMouse.__init__
+# MagicMouse.frame
+# MagicMouse.pointer
+# MagicMouse.target
 # Ports
 # Ports._dat
 # Ports._press
@@ -57,6 +63,59 @@ class Keyboard:
             c = self.queue.popleft()
             self.cia.sp_in(~(c << 1 | c >> 7) & 0xFF)
             self.waiting, self.seen_out = True, False
+
+
+class MagicMouse:
+    """Steers the Amiga pointer (sprite 0) to where the desktop pointer is.
+
+    Each frame it compares the pointer sprite's position with the target, both in framebuffer
+    pixels (hires columns, 2 rows per line), and feeds mouse counts. It measures how far the
+    pointer moved for the counts it sent, so Intuition's mouse speed and acceleration are allowed for.
+    """
+
+    LIMIT = 40                                      # counts per frame, at most
+
+    def __init__(self, ports):  #vers 1
+        self.ports = ports
+        self.goal = None                            # (x, y) framebuffer pixels, None = leave the mouse alone
+        self.last = None                            # (sprite x, sprite y, counts x, counts y) of the last frame
+        self.gain = [2.0, 2.0]                      # framebuffer pixels per count, measured (1 lowres pixel = 2)
+
+    def target(self, x, y) -> None:  #vers 1
+        """Where the pointer should go; None stops steering."""
+        self.goal = None if x is None else (float(x), float(y))
+
+    @staticmethod
+    def pointer(pos: int, ctl: int, aga: bool = False, left_abs: int = 0x40) -> tuple:  #vers 1
+        """Top-left of a sprite in framebuffer pixels from its SPRxPOS / SPRxCTL; None when it is off."""
+        if not (pos or ctl):
+            return None
+        hp = (pos & 0xFF) << 3 | (ctl & 1) << 2
+        if aga:
+            hp |= (ctl >> 4 & 1) << 1 | (ctl >> 3 & 1)
+        vstart = pos >> 8 | (ctl >> 2 & 1) << 8 | ((ctl >> 6 & 1) << 9 if aga else 0)
+        return (hp - left_abs * 4) >> 1, 2 * vstart
+
+    def frame(self, sprite) -> None:  #vers 1
+        """Once per frame, with the pointer sprite's position (or None when no pointer is shown)."""
+        if self.goal is None or sprite is None:
+            self.last = None
+            return
+        sx, sy = sprite
+        if self.last is not None:                   # learn how far one count moves the pointer
+            lx, ly, cx, cy = self.last
+            for i, (moved, sent) in enumerate(((sx - lx, cx), (sy - ly, cy))):
+                if abs(sent) >= 2 and moved * sent > 0:
+                    seen = min(8.0, max(0.25, moved / sent))
+                    self.gain[i] += (seen - self.gain[i]) * 0.3
+        out = []
+        for i, (now, goal) in enumerate(((sx, self.goal[0]), (sy, self.goal[1]))):
+            off = goal - now
+            n = 0 if abs(off) < 1 else int(round(off / self.gain[i] * 0.7)) or (1 if off > 0 else -1)
+            out.append(max(-self.LIMIT, min(self.LIMIT, n)))
+        if out[0] or out[1]:
+            self.ports.mouse_move(out[0], out[1])
+        self.last = (sx, sy, out[0], out[1])
 
 
 class Ports:

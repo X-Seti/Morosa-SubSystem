@@ -1,4 +1,4 @@
-#this belongs in apps/gui/screen.py - Version: 23
+#this belongs in apps/gui/screen.py - Version: 24
 # X-Seti - November 17 2026 - Morosa - Morosa Machine Screen.
 
 """
@@ -23,10 +23,12 @@ Morosa Screen - Qt window that runs a hardware Amiga: video, keyboard, mouse, au
 # MachineScreen._paint_status
 # MachineScreen.capture
 # MachineScreen.closeEvent
+# MachineScreen._fb_point
 # MachineScreen.focusInEvent
 # MachineScreen.focusOutEvent
 # MachineScreen.keyPressEvent
 # MachineScreen.keyReleaseEvent
+# MachineScreen.leaveEvent
 # MachineScreen.mouseMoveEvent
 # MachineScreen.mousePressEvent
 # MachineScreen.mouseReleaseEvent
@@ -47,10 +49,11 @@ import struct
 
 from PyQt6.QtCore import QPoint, QRect, QTimer, Qt
 import time
-from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetrics, QImage, QPainter, QPen
+from PyQt6.QtGui import QColor, QCursor, QFont, QFontMetrics, QGuiApplication, QImage, QPainter, QPen
 from PyQt6.QtWidgets import QWidget
 
-from apps.hardware.denise import FB_LINES, FB_WIDTH
+from apps.hardware.denise import FB_LINES, FB_WIDTH, LEFT_ABS
+from apps.hardware.input import MagicMouse
 from apps.methods import config
 
 K = Qt.Key
@@ -74,7 +77,7 @@ KEYMAP = {
 class MachineScreen(QWidget):
     """Runs machine.run_frame() on a 20 ms timer and shows its framebuffer."""
 
-    def __init__(self, machine, audio: bool = True, status: bool = True, joykeys: dict = None, trim: bool = False, snd_out: str = "qt", view: dict = None, parent=None):  #vers 7
+    def __init__(self, machine, audio: bool = True, status: bool = True, joykeys: dict = None, trim: bool = False, snd_out: str = "qt", view: dict = None, parent=None):  #vers 8
         super().__init__(parent)
         self.m = machine
         self.status, self.paused, self.hold = status, False, {}
@@ -93,6 +96,9 @@ class MachineScreen(QWidget):
         self.last = None
         self.captured = False
         self.mx = self.my = 0.0
+        # magic: the Amiga pointer follows the desktop pointer; capture: grab the mouse (games)
+        self.magic = MagicMouse(machine.ports) if self.view.get("mouse", "magic") == "magic" else None
+        self.warp = QGuiApplication.platformName() == "xcb"   # Wayland does not let programs move the pointer
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMouseTracking(True)
         self.setMinimumSize(FB_WIDTH, FB_LINES // 2)
@@ -328,10 +334,14 @@ class MachineScreen(QWidget):
         last, self._wlast = getattr(self, "_wlast", now), now
         return now != last
 
-    def _frame(self) -> None:  #vers 7
+    def _frame(self) -> None:  #vers 8
         n = self._due()
         if not n:
             return
+        if self.magic is not None and not self.captured:
+            pos, ctl = self.m.agnus.pointer
+            rtg = self.img is not None and (self.img.width(), self.img.height()) != (FB_WIDTH, FB_LINES)
+            self.magic.frame(None if rtg else MagicMouse.pointer(pos, ctl, bool(getattr(self.m.denise, "aga", 0)), LEFT_ABS))
         t0 = time.monotonic()
         for i in range(n - 1):
             self.m.run_frame(True)
@@ -417,7 +427,7 @@ class MachineScreen(QWidget):
             self._paint_status(p)
             self._paint_fps(p)
         self._paint_note(p)
-        if self.hud and not self.captured and not self.paused:
+        if self.hud and not self.captured and not self.paused and self.magic is None:
             self._paint_hint(p)
         if self.paused:
             p.setFont(QFont("monospace", 16, QFont.Weight.Bold))
@@ -438,16 +448,18 @@ class MachineScreen(QWidget):
         p.setPen(QColor(140, 255, 140))
         p.drawText(18, self.height() - 14 - fm.descent(), t)
 
-    def capture(self, on: bool) -> None:  #vers 1
+    def capture(self, on: bool) -> None:  #vers 2
         """Grab or release the pointer; Left Control + Alt releases."""
         if on == self.captured:
             return
         self.captured = on
         self.mx = self.my = 0.0
+        self.last_pos = None
         if on:
             self.setCursor(Qt.CursorShape.BlankCursor)
             self.grabMouse()
-            QCursor.setPos(self.mapToGlobal(QPoint(self.width() // 2, self.height() // 2)))
+            if self.warp:
+                QCursor.setPos(self.mapToGlobal(QPoint(self.width() // 2, self.height() // 2)))
         else:
             self.releaseMouse()
             self.unsetCursor()
@@ -558,11 +570,34 @@ class MachineScreen(QWidget):
         if c is not None and not e.isAutoRepeat():
             self.m.keyboard.release(c)
 
-    def mouseMoveEvent(self, e) -> None:  #vers 3
+    def _fb_point(self, p):  #vers 1
+        """Window point to framebuffer pixels; None outside the picture."""
+        t, c = self._target(), self._crop()
+        if self.img is None or not t.contains(p) or not t.width() or not t.height():
+            return None
+        return (c.x() + (p.x() - t.x()) * c.width() / t.width(), c.y() + (p.y() - t.y()) * c.height() / t.height())
+
+    def leaveEvent(self, e) -> None:  #vers 1
+        if self.magic is not None:
+            self.magic.target(None, None)
+        super().leaveEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:  #vers 4
         if not self.captured:
+            if self.magic is not None:
+                at = self._fb_point(e.position().toPoint())
+                self.magic.target(*(at or (None, None)))
+                if at is None:
+                    self.unsetCursor()
+                else:
+                    self.setCursor(Qt.CursorShape.BlankCursor)   # the Amiga draws its own pointer
             return
-        c = QPoint(self.width() // 2, self.height() // 2)
         p = e.position().toPoint()
+        if self.warp:                                   # X11: pointer goes back to the centre
+            c = QPoint(self.width() // 2, self.height() // 2)
+        else:                                           # Wayland: movement since the last event
+            c = getattr(self, "last_pos", None) or p
+            self.last_pos = p
         dx, dy = p.x() - c.x(), p.y() - c.y()
         if dx or dy:
             cr = self._crop()
@@ -571,17 +606,18 @@ class MachineScreen(QWidget):
             ix, iy = int(self.mx), int(self.my)
             self.mx, self.my = self.mx - ix, self.my - iy
             self.m.ports.mouse_move(ix, iy)
-            QCursor.setPos(self.mapToGlobal(c))
+            if self.warp:
+                QCursor.setPos(self.mapToGlobal(c))
 
-    def mousePressEvent(self, e) -> None:  #vers 2
-        if not self.captured:
+    def mousePressEvent(self, e) -> None:  #vers 3
+        if not self.captured and self.magic is None:
             self.capture(True)
             return
         self.m.ports.mouse_button(left=True if e.button() == Qt.MouseButton.LeftButton else None,
                                   right=True if e.button() == Qt.MouseButton.RightButton else None)
 
-    def mouseReleaseEvent(self, e) -> None:  #vers 2
-        if not self.captured:
+    def mouseReleaseEvent(self, e) -> None:  #vers 3
+        if not self.captured and self.magic is None:
             return
         self.m.ports.mouse_button(left=False if e.button() == Qt.MouseButton.LeftButton else None,
                                   right=False if e.button() == Qt.MouseButton.RightButton else None)

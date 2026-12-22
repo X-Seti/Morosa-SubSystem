@@ -1,5 +1,7 @@
 # Morosa ChangeLog
 
+- Dec 22 2026 - Magic mouse: the Amiga pointer follows the desktop pointer, no capture; clicks go straight through. Default for new and old profiles; Game ports > Mouse picks Captured for games.
+- Dec 22 2026 - Native Wayland by default (was XWayland). Captured mouse on Wayland uses movement between events. Settings > Miscellaneous: Use XWayland (restart).
 - Dec 16 2026 - App Settings v115: export to Kvantum - flat controls drawn in the theme's colours, checked in Kvantum itself.
 - Dec 16 2026 - App Settings v114: Theme Gallery - previews of your themes and every desktop theme found on this computer, with search and light / dark filter.
 - Dec 16 2026 - App Settings v114: import themes from KDE / Plasma, Kvantum, qt5ct / qt6ct, GTK 2 / 3 / 4, Oomox, Metacity / Marco, xfwm4, Emerald.

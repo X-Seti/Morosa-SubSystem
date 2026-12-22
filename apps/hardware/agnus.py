@@ -1,4 +1,4 @@
-#this belongs in apps/hardware/agnus.py - Version: 16
+#this belongs in apps/hardware/agnus.py - Version: 17
 # X-Seti - November 17 2026 - Morosa - Morosa Agnus.
 
 """
@@ -33,7 +33,7 @@ MODEL_ID = {"ocs": 0x00, "ecs": 0x30, "aga": 0x23}
 class Agnus:
     """chip: bytearray of chip RAM. cpu_run(cycles) runs the CPU for one line slice (7.09 MHz clocks)."""
 
-    def __init__(self, chip: bytearray, paula, denise, blitter, copper, ciaa=None, ciab=None, pal: bool = True, model: str = "ocs"):  #vers 2
+    def __init__(self, chip: bytearray, paula, denise, blitter, copper, ciaa=None, ciab=None, pal: bool = True, model: str = "ocs"):  #vers 3
         self.chip, self.paula, self.denise, self.blitter, self.copper = chip, paula, denise, blitter, copper
         denise.agnus = self
         self.ciaa, self.ciab = ciaa, ciab
@@ -57,6 +57,7 @@ class Agnus:
         self.ddfstrt, self.ddfstop = 0x38, 0xD0
         self.sprpt = [0] * 8
         self.sprstate = [dict(vstart=0, vstop=0, active=False, ended=False) for _ in range(8)]
+        self.pointer = (0, 0)                     # sprite 0 SPRxPOS / SPRxCTL at frame start
         self.frames = 0
         self.disk = None
         self.inp = None
@@ -198,10 +199,11 @@ class Agnus:
         return [np.frombuffer(chip, dtype=">u2", count=n, offset=a) if a + size <= len(chip)
                 else [self.read16(a + 2 * w) for w in range(n)] for a in offs]
 
-    def _sprites(self, vpos: int) -> None:  #vers 3
+    def _sprites(self, vpos: int) -> None:  #vers 4
         if not (self.dmacon & DMAEN and self.dmacon & SPREN):
             for s in self.denise.spr:
                 s["armed"] = False
+            self.pointer = (0, 0)
             return
         w = self.denise.spr_width
         step, words = w // 8, w // 16
@@ -229,6 +231,8 @@ class Agnus:
                 st.update(active=False, ended=False)
                 ds["armed"] = False
                 pos, ctl = head(n)
+                if n == 0:                          # the mouse pointer, for the magic mouse
+                    self.pointer = (pos, ctl)
                 st["vstart"], st["vstop"] = vs(pos, ctl)
                 ds["pos"], ds["ctl"] = pos, ctl
                 self.sig = (self.sig * 1000003 + (n << 40 | pos << 16 | ctl) + vpos) & 0xFFFFFFFF

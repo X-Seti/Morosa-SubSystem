@@ -1,5 +1,11 @@
 # Morosa TODO
 
+## Desktop integration (Dec 22 2026 plan)
+1. Native Wayland and magic mouse - done Dec 22 (test on a real Workbench). Games that need a held mouse: XWayland option, or an SDL3 window with pointer lock later.
+2. RTG with real Picasso96: test the Picasso IV / GD5446 board with a Picasso96 driver and fix what fails; or a uaegfx-style board (P96's uaegfx.card, host draws). RTG screen in its own window like the Morosa-1200's second HDMI. Magic mouse on RTG: follow the GD5446 hardware cursor.
+3. Workbench shares the desktop: walk Intuition's window list in guest memory (IntuitionBase > FirstScreen > FirstWindow, LeftEdge / TopEdge / Width / Height), show each Amiga window as its own desktop window, input back through the magic mouse. Wayland does not let programs place windows: XWayland or a KWin script for exact positions. Amiga borders, or KWin with App Settings' Amiga gadgets.
+4. OS layer: extend the per-window display (apps/gui/display.py): icons, hidden screens, same window handling as 3.
+
 - Split the Motarolla CPU into M68000.py M68010.py, M68020.py so on as this links in with the Virtual Emulation project where you seen the Virtual components on a Virtual PCB
 - 
 - Kickstart 1.3 idles at STOP after chip setup; find missing interrupt or device.

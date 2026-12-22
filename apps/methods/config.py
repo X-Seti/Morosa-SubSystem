@@ -1,4 +1,4 @@
-#this belongs in apps/methods/config.py - Version: 30
+#this belongs in apps/methods/config.py - Version: 31
 # X-Seti - November 17 2026 - Morosa - Morosa Subsystem.
 
 """
@@ -21,6 +21,8 @@ Morosa Subsystem - AmiSys: folder handling and hunk executable check for the Mor
 # import_profile
 # profiles
 # save_profile
+# set_xwayland
+# xwayland
 
 import json
 import os
@@ -66,6 +68,18 @@ def set_roms_dir(path: str): #vers 1
 def crash_log() -> bool:  #vers 1
     """True when crash.log writing is on; on by default."""
     return bool(_load().get("crash_log", True))
+
+
+def xwayland() -> bool:  #vers 1
+    """True to run through XWayland on a Wayland desktop (exact mouse capture for games); off by default."""
+    return bool(_load().get("xwayland", False))
+
+
+def set_xwayland(on: bool) -> None:  #vers 1
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    d = _load()
+    d["xwayland"] = bool(on)
+    CONFIG.write_text(json.dumps(d, indent=1), encoding="utf-8")
 
 
 def set_crash_log(on: bool) -> None:  #vers 1

@@ -1,4 +1,4 @@
-#this belongs in apps/gui/settings.py - Version: 51
+#this belongs in apps/gui/settings.py - Version: 52
 # X-Seti - November 17 2026 - Morosa - Settings Editor.
 
 """
@@ -202,7 +202,7 @@ class SettingsWindow(QMainWindow):
 
     SPEEDS = (0, 7, 14, 25, 50)
 
-    def __init__(self):  #vers 7
+    def __init__(self):  #vers 8
         super().__init__()
         self.setWindowTitle("Morosa Emulation")
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -260,6 +260,10 @@ class SettingsWindow(QMainWindow):
         self.port0.addItems(["Mouse", "Joystick", "None"])
         self.port1.addItems(["Mouse", "Joystick", "None"])
         self.port1.setCurrentIndex(1)
+        self.mouse_mode = QComboBox()
+        self.mouse_mode.addItems(["Follows the desktop pointer", "Captured (click to grab, Left Ctrl + Alt frees)"])
+        self.mouse_mode.setToolTip("Follows: the Amiga pointer moves to where your pointer is, nothing to capture; best for Workbench.\n"
+                                   "Captured: the mouse is grabbed and sends raw movement; for games that use the mouse directly.")
         self.z2, self.z3, self.proc = QComboBox(), QComboBox(), QComboBox()
         self.z2.addItems(["None", "512 KB", "1 MB", "2 MB", "4 MB", "8 MB"])
         self.z3.addItems(["None", "16 MB", "32 MB", "64 MB", "128 MB", "256 MB", "512 MB", "1 GB"])
@@ -517,7 +521,7 @@ class SettingsWindow(QMainWindow):
         grid.setRowStretch(2, 1)
         return w
 
-    def _page_ports(self) -> QWidget:  #vers 2
+    def _page_ports(self) -> QWidget:  #vers 3
         w = QWidget()
         grid = QGridLayout(w)
         pg = QGroupBox("Game ports")
@@ -526,6 +530,7 @@ class SettingsWindow(QMainWindow):
         self.port1.setToolTip("Port 2, the joystick port")
         pl.addRow("Port 1", self.port0)
         pl.addRow("Port 2", self.port1)
+        pl.addRow("Mouse", self.mouse_mode)
         grid.addWidget(pg, 0, 0)
         grid.addWidget(stub_group("Parallel and serial", (("combo", "Parallel", ["None"]), ("combo", "Serial", ["None"]), ("check", "USB devices"))), 0, 1)
         self.port_info = QLabel()
@@ -552,7 +557,7 @@ class SettingsWindow(QMainWindow):
         config.set_crash_log(on)
         crashlog.apply()
 
-    def _page_misc(self) -> QWidget:  #vers 2
+    def _page_misc(self) -> QWidget:  #vers 3
         w = QWidget()
         grid = QGridLayout(w)
         og = QGroupBox("Options")
@@ -564,6 +569,11 @@ class SettingsWindow(QMainWindow):
         self.crash.setChecked(config.crash_log())
         self.crash.toggled.connect(self._crash_log)
         ol.addWidget(self.crash)
+        self.xwayland = QCheckBox("Use XWayland on a Wayland desktop (restart Morosa)")
+        self.xwayland.setToolTip("Off: native Wayland. On: X11 through XWayland, which lets a captured mouse be held in the centre; only needed for some games.")
+        self.xwayland.setChecked(config.xwayland())
+        self.xwayland.toggled.connect(config.set_xwayland)
+        ol.addWidget(self.xwayland)
         ol.addWidget(stub_group("", (("check", "Show GUI on startup"),)))
         grid.addWidget(og, 0, 0)
         grid.addWidget(stub_group("Priority", (("combo", "Running", ["Normal", "High"]), ("combo", "Paused", ["Normal", "Low"]))), 0, 1)
@@ -1108,7 +1118,7 @@ class SettingsWindow(QMainWindow):
             self.list.setCurrentRow(names.index(select) if select in names else 0)
             self._fill(self.list.currentItem().text())
 
-    def _fill(self, name: str) -> None:  #vers 21
+    def _fill(self, name: str) -> None:  #vers 22
         p = self.profiles.get(name)
         if not p:
             return
@@ -1124,6 +1134,7 @@ class SettingsWindow(QMainWindow):
         self.proc.setCurrentIndex({0: 0, 4096: 1, 8192: 2, 16384: 3, 32768: 4, 65536: 5, 131072: 6, 262144: 7}.get(p.get("proc_kb", 0), 0))
         self.port0.setCurrentIndex(("mouse", "joy", "none").index(p.get("port0", "mouse")))
         self.port1.setCurrentIndex(("mouse", "joy", "none").index(p.get("port1", "joy")))
+        self.mouse_mode.setCurrentIndex(("magic", "capture").index(p.get("mouse", "magic")))
         for c, v in zip(self.dfwp, p.get("df_write", [False] * 4)):
             c.setChecked(not v)
         self.vkbd.setChecked(p.get("vkeyboard", False))
@@ -1178,14 +1189,14 @@ class SettingsWindow(QMainWindow):
         self._quick_sync()
         self._proc_state()
 
-    def _collect(self) -> dict:  #vers 20
+    def _collect(self) -> dict:  #vers 21
         try:
             boards = [int(x) for x in self.boards.text().replace(" ", "").split(",") if x]
         except ValueError:
             raise ValueError("Zorro RAM boards must be numbers in KB")
         return {"preset": self.preset.currentText(), "cpu": 0 if self.cpu.currentIndex() == 0 else cpu_number(self.cpu.currentText()), "cpu_name": "" if self.cpu.currentIndex() == 0 else self.cpu.currentText(),
                 "fast_mb": self.fast.value(), "addr24": self.addr24.isChecked(), "fpu": next(i for i, r in enumerate(self.fpu) if r.isChecked()), "clx": next(i for i, r in enumerate(self.clx) if r.isChecked()), "chipset": ("", "ocs", "ecs")[self.chipset.currentIndex()], "c2p": self.c2p.isChecked(), "z2_kb": (0, 512, 1024, 2048, 4096, 8192)[self.z2.currentIndex()], "z3_kb": (0, 16384, 32768, 65536, 131072, 262144, 524288, 1048576)[self.z3.currentIndex()],
-                "proc_kb": (0, 4096, 8192, 16384, 32768, 65536, 131072, 262144)[self.proc.currentIndex()], "df_write": [not c.isChecked() for c in self.dfwp], "vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "rtg": self.rtg.isChecked(), "blit": int(self.blit[0].isChecked()), "snd_filter": self.snd_filter.currentIndex(), "snd_sep": self.snd_sep.value(), "port0": ("mouse", "joy", "none")[self.port0.currentIndex()], "port1": ("mouse", "joy", "none")[self.port1.currentIndex()], "slow_kb": (0, 512, 1024, 1792)[self.slow.currentIndex()], "disp_line": self.disp_line.currentIndex(), "disp_filter": self.disp_filter.currentIndex(), "disp_aspect": self.disp_aspect.currentIndex(), "disp_scale": self.disp_scale.currentIndex(), "disp_skip": self.disp_skip.currentIndex(),
+                "proc_kb": (0, 4096, 8192, 16384, 32768, 65536, 131072, 262144)[self.proc.currentIndex()], "df_write": [not c.isChecked() for c in self.dfwp], "vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "rtg": self.rtg.isChecked(), "blit": int(self.blit[0].isChecked()), "snd_filter": self.snd_filter.currentIndex(), "snd_sep": self.snd_sep.value(), "port0": ("mouse", "joy", "none")[self.port0.currentIndex()], "port1": ("mouse", "joy", "none")[self.port1.currentIndex()], "mouse": ("magic", "capture")[self.mouse_mode.currentIndex()], "slow_kb": (0, 512, 1024, 1792)[self.slow.currentIndex()], "disp_line": self.disp_line.currentIndex(), "disp_filter": self.disp_filter.currentIndex(), "disp_aspect": self.disp_aspect.currentIndex(), "disp_scale": self.disp_scale.currentIndex(), "disp_skip": self.disp_skip.currentIndex(),
                 "snd_out": ("qt", "pipewire")[self.snd_out.currentIndex()], "snd_rate": int(self.snd_rate.currentText()),
                 "snd_bits": (8, 16, 24, 32)[self.snd_bits.currentIndex()], "snd_ch": int(self.snd_ch.currentText()), "swapper": [self.swap.item(i).text() for i in range(self.swap.count())], "chip_kb": (0, 256, 512, 1024, 2048, 8192)[self.chip.currentIndex()], "mhz": self.SPEEDS[self.speed.currentIndex()], "pal": self.pal.currentIndex() == 0, "rom": self.rom.text(), "ext_rom": self.ext_rom.text(), "xfer": self.xfer.text(), "cart": self.cart.currentText(), "rtc": self.rtc.isChecked(), "bootstrap": self.bootstrap.text(),
                 "df": [e.text() for e in self.df], "hd": [e.text() for e in self.hd], "hd_pri": [c.value() for c in self.hd_pri], "hd_ss": [e.text() for e in self.hd_ss], "hd_limit": [c.value() for c in self.hd_limit], "hdf_write": self.hdf_write.isChecked(), "hf_heads": self.hf_heads.value(), "hf_spt": self.hf_spt.value(),
@@ -1258,14 +1269,15 @@ class SettingsWindow(QMainWindow):
             w._fitsz = None
             w.update()
 
-    def _run(self) -> None:  #vers 3
+    def _run(self) -> None:  #vers 4
         from apps.gui.screen import MachineScreen
         try:
             m = config.build_machine(self._collect())
         except (OSError, ValueError, NotImplementedError) as e:
             return QMessageBox.warning(self, "Morosa Emulation", str(e))
         w = MachineScreen(m, self.audio.isChecked(), self.status.isChecked(), self._collect()["joykeys"], self.trim.isChecked(), self._collect()["snd_out"],
-                          {"vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "line": self.disp_line.currentIndex(), "skip": self.disp_skip.currentIndex() + 1, "filter": self.disp_filter.currentIndex(), "aspect": self.disp_aspect.currentIndex(), "scale": (0, 2, 3, 4)[self.disp_scale.currentIndex()]})
+                          {"vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "line": self.disp_line.currentIndex(), "skip": self.disp_skip.currentIndex() + 1, "filter": self.disp_filter.currentIndex(), "aspect": self.disp_aspect.currentIndex(), "scale": (0, 2, 3, 4)[self.disp_scale.currentIndex()],
+                           "mouse": ("magic", "capture")[self.mouse_mode.currentIndex()]})
         w.settings = self
         w.setWindowTitle(f"Morosa {self.preset.currentText()}")
         w.show()
