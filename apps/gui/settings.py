@@ -1,4 +1,4 @@
-#this belongs in apps/gui/settings.py - Version: 52
+#this belongs in apps/gui/settings.py - Version: 53
 # X-Seti - November 17 2026 - Morosa - Settings Editor.
 
 """
@@ -12,6 +12,7 @@ Morosa Emulation - standalone editor for machine profiles and the AmiSys folder;
 # main
 # SettingsWindow
 # SettingsWindow._browse
+# SettingsWindow._check_boards
 # SettingsWindow._clone
 # SettingsWindow._collect
 # SettingsWindow._create_hdf
@@ -202,7 +203,7 @@ class SettingsWindow(QMainWindow):
 
     SPEEDS = (0, 7, 14, 25, 50)
 
-    def __init__(self):  #vers 8
+    def __init__(self):  #vers 9
         super().__init__()
         self.setWindowTitle("Morosa Emulation")
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint, True)
@@ -279,6 +280,9 @@ class SettingsWindow(QMainWindow):
         self.pal.addItems(["PAL", "NTSC"])
         self.boards = QLineEdit()
         self.boards.setPlaceholderText("KB, comma separated, e.g. 8192,16384")
+        self.boards.setToolTip("Extra RAM boards in KB. Zorro II: 64 to 8192 (powers of two).\n"
+                               "Zorro III, with a 68030 or better: 16384 to 1048576. Leave empty for none.")
+        self.boards.textChanged.connect(self._check_boards)
         self.audio = QCheckBox("Audio output")
         self.trim = QCheckBox("Auto trim to workspace")
         self.status = QCheckBox("Activity status and FPS")
@@ -692,7 +696,7 @@ class SettingsWindow(QMainWindow):
         outer.addStretch(1)
         return w
 
-    def _model_labels(self, model: str) -> None:  #vers 7
+    def _model_labels(self, model: str) -> None:  #vers 8
         """Show only what the chosen model had; see MODEL_RULES."""
         r = MODEL_RULES.get({"A4000D": "A4000"}.get(model, model))
         if hasattr(self, "rtc") and hasattr(self, "nav") and self.nav.count() >= 12:
@@ -710,7 +714,6 @@ class SettingsWindow(QMainWindow):
         if hasattr(self, "ram_form"):
             self.ram_form.labelForField(self.fast).setText(r.get("fast", f"{exp} RAM") if r else "Fast RAM")
             self.ram_form.labelForField(self.boards).setText(f"{exp} boards" if r else "Zorro RAM boards")
-            self.ram_form.setRowVisible(self.boards, model != "A1200")
             self.ram_form.labelForField(self.slow).setText(r["slow"] if r else "Slow RAM")
             self.ram_form.setRowVisible(self.slow, not r or "slow" not in r["hide"])
             self.ram_form.setRowVisible(self.fast, not r or r.get("ram", True))
@@ -1189,11 +1192,18 @@ class SettingsWindow(QMainWindow):
         self._quick_sync()
         self._proc_state()
 
-    def _collect(self) -> dict:  #vers 21
+    def _check_boards(self, text: str) -> None:  #vers 1
+        """Red outline on Zorro RAM boards while it holds a size no board has."""
+        from apps.hardware.zorro import Z2_SIZE, Z3_SIZE
+        parts = [x for x in text.replace(" ", "").split(",") if x]
+        bad = [x for x in parts if not x.isdigit() or int(x) not in {**Z2_SIZE, **Z3_SIZE}]
+        self.boards.setStyleSheet("border: 1px solid #d04040;" if bad else "")
+
+    def _collect(self) -> dict:  #vers 22
         try:
             boards = [int(x) for x in self.boards.text().replace(" ", "").split(",") if x]
         except ValueError:
-            raise ValueError("Zorro RAM boards must be numbers in KB")
+            raise ValueError("Settings > RAM > Zorro RAM boards must be sizes in KB, comma separated (or empty)")
         return {"preset": self.preset.currentText(), "cpu": 0 if self.cpu.currentIndex() == 0 else cpu_number(self.cpu.currentText()), "cpu_name": "" if self.cpu.currentIndex() == 0 else self.cpu.currentText(),
                 "fast_mb": self.fast.value(), "addr24": self.addr24.isChecked(), "fpu": next(i for i, r in enumerate(self.fpu) if r.isChecked()), "clx": next(i for i, r in enumerate(self.clx) if r.isChecked()), "chipset": ("", "ocs", "ecs")[self.chipset.currentIndex()], "c2p": self.c2p.isChecked(), "z2_kb": (0, 512, 1024, 2048, 4096, 8192)[self.z2.currentIndex()], "z3_kb": (0, 16384, 32768, 65536, 131072, 262144, 524288, 1048576)[self.z3.currentIndex()],
                 "proc_kb": (0, 4096, 8192, 16384, 32768, 65536, 131072, 262144)[self.proc.currentIndex()], "df_write": [not c.isChecked() for c in self.dfwp], "vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "rtg": self.rtg.isChecked(), "blit": int(self.blit[0].isChecked()), "snd_filter": self.snd_filter.currentIndex(), "snd_sep": self.snd_sep.value(), "port0": ("mouse", "joy", "none")[self.port0.currentIndex()], "port1": ("mouse", "joy", "none")[self.port1.currentIndex()], "mouse": ("magic", "capture")[self.mouse_mode.currentIndex()], "slow_kb": (0, 512, 1024, 1792)[self.slow.currentIndex()], "disp_line": self.disp_line.currentIndex(), "disp_filter": self.disp_filter.currentIndex(), "disp_aspect": self.disp_aspect.currentIndex(), "disp_scale": self.disp_scale.currentIndex(), "disp_skip": self.disp_skip.currentIndex(),

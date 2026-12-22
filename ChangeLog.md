@@ -1,5 +1,7 @@
 # Morosa ChangeLog
 
+- Dec 22 2026 - Zorro RAM boards (Settings > RAM) shown on every model; it was hidden on the A1200 while a value in it still stopped the machine starting. Red outline on a size no board has; the start error says where to fix it and lists the sizes.
+- Dec 22 2026 - An 8192K or smaller board with a 68030 or better is Zorro II (was made Zorro III, which has no such size).
 - Dec 22 2026 - Magic mouse: the Amiga pointer follows the desktop pointer, no capture; clicks go straight through. Default for new and old profiles; Game ports > Mouse picks Captured for games.
 - Dec 22 2026 - Native Wayland by default (was XWayland). Captured mouse on Wayland uses movement between events. Settings > Miscellaneous: Use XWayland (restart).
 - Dec 16 2026 - App Settings v115: export to Kvantum - flat controls drawn in the theme's colours, checked in Kvantum itself.

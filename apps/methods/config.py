@@ -1,4 +1,4 @@
-#this belongs in apps/methods/config.py - Version: 31
+#this belongs in apps/methods/config.py - Version: 32
 # X-Seti - November 17 2026 - Morosa - Morosa Subsystem.
 
 """
@@ -191,11 +191,11 @@ def delete_profile(name: str) -> None:  #vers 1
     CONFIG.write_text(json.dumps(d, indent=1), encoding="utf-8")
 
 
-def build_machine(profile: dict):  #vers 24
+def build_machine(profile: dict):  #vers 25
     """Create an Amiga from a profile; raises OSError or ValueError for bad files or settings."""
     import mmap
     from apps.hardware.amiga import Amiga
-    from apps.hardware.zorro import RamBoard
+    from apps.hardware.zorro import RamBoard, Z2_SIZE, Z3_SIZE, board_sizes
     p = {**PROFILE_DEFAULT, **profile}
     fast_kb = p["fast_mb"] * 1024
     if p["preset"] == "CD32" and p["cart"] not in ("SX-1", "SX-32", "TF328/TF330/TF360"):
@@ -218,8 +218,15 @@ def build_machine(profile: dict):  #vers 24
         if m.cpu.model < 68030:
             raise ValueError("Zorro III RAM needs a 68030 or better")
         m.add_board(RamBoard(int(p["z3_kb"]), 3))
-    for kb in p["boards_kb"]:
-        m.add_board(RamBoard(int(kb), 3 if m.cpu.model >= 68030 else 2))
+    for kb in (int(k) for k in p["boards_kb"]):          # Settings > RAM > Zorro RAM boards
+        if kb in Z3_SIZE and m.cpu.model >= 68030:
+            m.add_board(RamBoard(kb, 3))
+        elif kb in Z2_SIZE:
+            m.add_board(RamBoard(kb, 2))
+        else:
+            raise ValueError(f"Settings > RAM > Zorro RAM boards has {kb}K, which is not a board size. "
+                             f"Clear it or use a Zorro II size ({board_sizes(2)})"
+                             + (f" or, with a 68030 or better, a Zorro III size ({board_sizes(3)})" if m.cpu.model >= 68030 else "") + ".")
     if p.get("rtg"):
         if m.cpu.model < 68030:
             raise ValueError("Picasso IV is Zorro III and needs a 68030 or better")

@@ -1,4 +1,4 @@
-#this belongs in apps/hardware/zorro.py - Version: 1
+#this belongs in apps/hardware/zorro.py - Version: 2
 # X-Seti - November 17 2026 - Morosa - Morosa Zorro AutoConfig.
 
 """
@@ -15,6 +15,7 @@ Morosa Zorro - Zorro II (0xE80000) and Zorro III (0xFF000000) autoconfig chain w
 # RamBoard.config_rom
 # RamBoard.read
 # RamBoard.write
+# board_sizes
 
 from apps.hardware.memory import SparseRAM
 
@@ -23,12 +24,18 @@ Z2_SIZE = {64: 1, 128: 2, 256: 3, 512: 4, 1024: 5, 2048: 6, 4096: 7, 8192: 0}
 Z3_SIZE = {16384: 0, 32768: 1, 65536: 2, 131072: 3, 262144: 4, 524288: 5, 1048576: 6}
 
 
+def board_sizes(zorro: int) -> str:  #vers 1
+    """The sizes a board can be, for messages: 64K to 8192K or 16384K to 1048576K."""
+    sizes = sorted(Z2_SIZE if zorro == 2 else Z3_SIZE)
+    return ", ".join(f"{k}K" for k in sizes)
+
+
 class RamBoard:
     """A memory expansion; kb of RAM, zorro 2 or 3. Reports itself in config_rom() and maps itself once configured."""
 
-    def __init__(self, kb: int, zorro: int = 2, manufacturer: int = 0x0202, product: int = 0x01, serial: int = 1):  #vers 1
+    def __init__(self, kb: int, zorro: int = 2, manufacturer: int = 0x0202, product: int = 0x01, serial: int = 1):  #vers 2
         if kb not in (Z2_SIZE if zorro == 2 else Z3_SIZE):
-            raise ValueError(f"Zorro {'I' * zorro} RAM board size {kb}K is not valid")
+            raise ValueError(f"Zorro {'I' * zorro} RAM board size {kb}K is not valid. Sizes: {board_sizes(zorro)}")
         self.kb, self.zorro = kb, zorro
         self.mfr, self.product, self.serial = manufacturer, product, serial
         self.ram = SparseRAM(kb * 1024)
