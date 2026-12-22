@@ -1,0 +1,253 @@
+#this belongs in tests/test_amiga_layer.py - Version: 1
+# X-Seti - December 22 2026 - Morosa - Tests for the Amiga layer (morosa-run and the OS layer).
+
+"""
+Tests for running Amiga programs on the Linux desktop: the file type, morosa-run's options,
+and the OS layer pieces SysInfo needed (memory list, gadgets, interrupt servers, open bus).
+Run with: python3 -m unittest discover -s tests
+Set MOROSA_SLOW_TESTS=1 to also run SysInfo from SysInfo.adf.
+"""
+
+import importlib.machinery
+import importlib.util
+import os
+import sys
+import tempfile
+import threading
+import time
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+import amiga_progs
+from apps.methods import amiga_filetype as ft
+
+
+def _morosa_run():
+    loader = importlib.machinery.SourceFileLoader("morosa_run", os.path.join(ROOT, "morosa-run"))
+    spec = importlib.util.spec_from_loader("morosa_run", loader)
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
+
+
+def _machine(out=None):
+    from apps.core import machine as mm
+    from apps.methods import config, shell as sh
+    s = sh.Shell(config.ensure_amisys(), out=lambda x: None)
+    return mm.Machine(s, 68020, out=out or (lambda b: None), inp=lambda: b"")
+
+
+class FileType(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+
+    def _file(self, name, data):
+        p = os.path.join(self.dir, name)
+        with open(p, "wb") as f:
+            f.write(data)
+        return p
+
+    def test_kinds(self):
+        self.assertEqual(ft.kind(self._file("Hello", amiga_progs.hello())), "program")
+        self.assertEqual(ft.kind(self._file("x.library", amiga_progs.library_file())), "library")
+        self.assertEqual(ft.kind(self._file("notes.txt", b"hello")), "")
+        self.assertEqual(ft.kind(os.path.join(self.dir, "missing")), "")
+
+    def test_install_and_uninstall(self):
+        home = tempfile.mkdtemp()
+        old = dict(os.environ)
+        try:
+            os.environ["HOME"] = home
+            os.environ["XDG_DATA_HOME"] = os.path.join(home, "data")
+            calls = []
+            done = ft.install("/opt/morosa/morosa-run", run=lambda cmd, check: calls.append(cmd))
+            xml = os.path.join(home, "data", "mime", "packages", "morosa-amiga.xml")
+            desktop = os.path.join(home, "data", "applications", "morosa-run.desktop")
+            self.assertTrue(os.path.exists(xml))
+            self.assertIn("0x000003f3", open(xml).read())
+            text = open(desktop).read()
+            self.assertIn("Exec=/opt/morosa/morosa-run %f", text)
+            self.assertIn("MimeType=application/x-amiga-executable;", text)
+            self.assertTrue(os.path.islink(os.path.join(home, ".local", "bin", "morosa-run")))
+            self.assertTrue(done)
+            ft.uninstall(run=lambda cmd, check: None)
+            self.assertFalse(os.path.exists(xml) or os.path.exists(desktop))
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+
+    def test_binfmt_help_has_magic(self):
+        self.assertIn("\\x00\\x00\\x03\\xf3", ft.binfmt_help("/x/morosa-run"))
+
+
+class Options(unittest.TestCase):
+    def test_parse(self):
+        mr = _morosa_run()
+        o = mr.parse(["--cpu", "68030", "SysInfo", "-v", "ALL"])
+        self.assertEqual((o["cpu"], o["program"], o["args"]), (68030, "SysInfo", ["-v", "ALL"]))
+        self.assertEqual(mr.parse(["--install"])["action"], "install")
+        self.assertEqual(mr.parse(["--", "-odd-name"])["program"], "-odd-name")
+        with self.assertRaises(SystemExit):
+            mr.parse(["--bogus"])
+
+    def test_refuses_library(self):
+        mr = _morosa_run()
+        mr.error_box = lambda title, text: None           # no modal box in tests
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "foo.library")
+        with open(p, "wb") as f:
+            f.write(amiga_progs.library_file())
+        self.assertEqual(mr.main([p]), 2)
+
+
+class OsLayer(unittest.TestCase):
+    def test_hello_prints_and_returns(self):
+        got = bytearray()
+        m = _machine(out=got.extend)
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "Hello")
+        with open(p, "wb") as f:
+            f.write(amiga_progs.hello("hi there\n", rc=7))
+        self.assertEqual(m.run(p), 7)
+        self.assertEqual(bytes(got), b"hi there\n")
+
+    def test_memory_list_and_avail(self):
+        m = _machine()
+        ex, b = m.exec, m.bus
+        head = b.r32(m.base + 322)
+        names = []
+        while b.r32(head):
+            names.append(ex.cstr(b.r32(head + 10)))
+            head = b.r32(head)
+        self.assertEqual(names[0], "chip memory")
+        stats = ex.mem_stats()
+        self.assertEqual(stats["chip"][1], 0x200000 - 0x2000)
+        m.cpu.d[1] = 2                                   # MEMF_CHIP
+        ex.f_AvailMem()
+        self.assertEqual(m.cpu.d[0], stats["chip"][0])
+        m.cpu.a[1] = 0x1000
+        ex.f_TypeOfMem()
+        self.assertEqual(m.cpu.d[0], 0)                  # below the heap: not memory to hand out
+        m.cpu.a[1] = 0x100000
+        ex.f_TypeOfMem()
+        self.assertEqual(m.cpu.d[0], 3)                  # chip, public
+
+    def test_free_null_keeps_execbase(self):
+        m = _machine()
+        before = m.bus.r32(4)
+        m.exec.free(0, 64)
+        a = m.exec.alloc(64)
+        self.assertGreaterEqual(a, 0x2000)
+        self.assertEqual(m.bus.r32(4), before)
+
+    def test_open_bus_reads_zero(self):
+        m = _machine()
+        self.assertEqual(m.bus.r32(0x1000000 + 0x10000000), 0)
+
+    def test_intuitionbase_points_at_screen(self):
+        m = _machine()
+        it = m.owners["intuition"]
+        base = m.libs["intuition"]
+        self.assertEqual(m.bus.r32(base + 60), it.wb)    # FirstScreen
+        self.assertEqual(m.bus.r32(base + 56), it.wb)    # ActiveScreen
+
+    def test_gadget_click_sends_gadgetup(self):
+        m = _machine()
+        it, b = m.owners["intuition"], m.bus
+        win = it._window(10, 10, 200, 100, "Test", it._wb_screen(), 0x40 | 0x8, 0)
+        g = m.exec.alloc(44)
+        for off, v in ((4, 20), (6, 30), (8, 60), (10, 12)):
+            b.w16(g + off, v)
+        b.w16(g + 14, 0x1)                               # GACT_RELVERIFY
+        b.w16(g + 16, 0x1)                               # GTYP_BOOLGADGET
+        b.w16(g + 38, 42)                                # GadgetID
+        m.cpu.a[0], m.cpu.a[1], m.cpu.d[0], m.cpu.d[1] = win, g, 0xFFFF, 1
+        it.f_AddGList()
+        it.post(win, 0x8, 0x68, 0, 0, 30, 35)            # select down on the gadget
+        it.post(win, 0x8, 0xE8, 0, 0, 30, 35)            # select up on it
+        port = b.r32(win + 86)
+        msg = b.r32(port + 20)
+        classes = []
+        while b.r32(msg):
+            classes.append((b.r32(msg + 20), b.r32(msg + 28)))
+            msg = b.r32(msg)
+        self.assertIn((0x40, g), classes)
+        self.assertNotIn(0x8, [c for c, _ in classes])   # the gadget took the click
+
+    def test_prop_gadget_drag(self):
+        m = _machine()
+        it, b = m.owners["intuition"], m.bus
+        win = it._window(0, 0, 200, 100, "Test", it._wb_screen(), 0x40, 0)
+        g, pi = m.exec.alloc(44), m.exec.alloc(22)
+        for off, v in ((4, 180), (6, 15), (8, 12), (10, 80)):
+            b.w16(g + off, v)
+        b.w16(g + 14, 0x1)
+        b.w16(g + 16, 3)                                 # GTYP_PROPGADGET
+        b.w32(g + 34, pi)
+        b.w16(pi, 0x1 | 0x4)                             # AUTOKNOB | FREEVERT
+        b.w16(pi + 8, 0x4000)                            # knob a quarter of the bar
+        m.cpu.a[0], m.cpu.a[1], m.cpu.d[0], m.cpu.d[1] = win, g, 0xFFFF, 1
+        it.f_AddGList()
+        it.post(win, 0x8, 0x68, 0, 0, 185, 90)
+        it.post(win, 0x8, 0xE8, 0, 0, 185, 90)
+        self.assertGreater(b.r16(pi + 4), 0xE000)        # dragged to the bottom
+
+    def test_vblank_server_runs(self):
+        m = _machine()
+        ex, b = m.exec, m.bus
+        code = ex.alloc(16)
+        counter = ex.alloc(4)
+        b.w16(code, 0x52B9)                              # addq.l #1,counter
+        b.w32(code + 2, counter)
+        b.w16(code + 6, 0x7000)                          # moveq #0,d0
+        b.w16(code + 8, 0x4E75)                          # rts
+        node = ex.alloc(22)
+        b.w32(node + 18, code)
+        m.cpu.d[0], m.cpu.a[1] = 5, node
+        ex.f_AddIntServer()
+        for _ in range(3):
+            m.chips.t0 -= 0.05                           # pretend a few frames went by
+            m._interrupts()
+        self.assertGreaterEqual(b.r32(counter), 3)
+        m.cpu.d[0], m.cpu.a[1] = 5, node
+        ex.f_RemIntServer()
+        self.assertEqual(ex.int_servers[5], [])
+
+
+@unittest.skipUnless(os.environ.get("MOROSA_SLOW_TESTS"), "set MOROSA_SLOW_TESTS=1 to run SysInfo")
+class SysInfoRuns(unittest.TestCase):
+    def test_sysinfo_opens_its_screen(self):
+        from PyQt6.QtWidgets import QApplication
+        from apps.gui.display import Display
+        from apps.methods import amiga_disk
+        app = QApplication.instance() or QApplication([])
+        out = tempfile.mkdtemp()
+        amiga_disk.extract(os.path.join(ROOT, "SysInfo.adf"), out)
+        prog = os.path.join(out, "SysInfo", "SysInfo")
+        m = _machine()
+        d = Display()
+        d.attach(m)
+        res = {}
+
+        def work():
+            try:
+                res["rc"] = m.run(prog)
+            except Exception as e:
+                res["err"] = repr(e)
+
+        t = threading.Thread(target=work, daemon=True)
+        t.start()
+        for _ in range(40):
+            time.sleep(1)
+            app.processEvents()
+        m.abort = True
+        self.assertNotIn("err", res, res)
+        self.assertEqual(len(d.screen_views), 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

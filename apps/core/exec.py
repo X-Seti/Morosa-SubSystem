@@ -1,4 +1,4 @@
-#this belongs in apps/core/exec.py - Version: 1
+#this belongs in apps/core/exec.py - Version: 2
 # X-Seti - November 17 2026 - Morosa - Morosa exec.library and utility.library.
 
 """
@@ -7,12 +7,19 @@ Morosa exec.library - memory, lists, libraries, messages and tasks for natively 
 
 ##Methods list -
 # Exec
+# Exec.free_in
+# Exec.make_mem_list
+# Exec.mem_stats
+# Exec.regions
+# Exec.update_mem_list
 # Unimplemented
 # Exec.alloc
 # Exec.call
 # Exec.cstr
 # Exec.f_AddHead
 # Exec.f_AddPort
+# Exec.f_AddIntServer
+# Exec.f_AddResource
 # Exec.f_AddTail
 # Exec.f_AllocMem
 # Exec.f_AllocPooled
@@ -51,13 +58,17 @@ Morosa exec.library - memory, lists, libraries, messages and tasks for natively 
 # Exec.f_RawDoFmt
 # Exec.f_ReleaseSemaphore
 # Exec.f_RemHead
+# Exec.f_RemIntServer
 # Exec.f_RemPort
 # Exec.f_RemTail
 # Exec.f_Remove
 # Exec.f_ReplyMsg
 # Exec.f_SetSignal
 # Exec.f_Signal
+# Exec.f_OpenResource
+# Exec.f_RemResource
 # Exec.f_SuperState
+# Exec.f_Supervisor
 # Exec.f_TypeOfMem
 # Exec.f_UserState
 # Exec.f_Wait
@@ -69,9 +80,12 @@ Morosa exec.library - memory, lists, libraries, messages and tasks for natively 
 
 import re
 
+from apps.core.chips import WINDOW
 from apps.core.devices import Devices
 
 MEMF_CLEAR = 1 << 16
+MEMF_PUBLIC, MEMF_CHIP, MEMF_FAST = 1, 2, 4
+CHIP_TOP = 0x200000                                 # 2 MB of chip RAM, as on an AGA machine
 
 
 class Unimplemented(Exception):
@@ -81,16 +95,19 @@ class Unimplemented(Exception):
 class Exec(Devices):
     """exec.library functions; f_<Name> reads registers from the CPU."""
 
-    def __init__(self, machine):  #vers 1
+    def __init__(self, machine):  #vers 2
         self.m = machine
         self.cpu = machine.cpu
         self.bus = machine.bus
-        self.free_list = [(0x2000, machine.bus.size - 0x1000)]
+        top = machine.bus.size - 0x1000
+        lo, hi = WINDOW                               # the chips window is not memory
+        self.free_list = [(0x2000, min(lo, top))] + ([(hi, top)] if top > hi else [])
         self.sizes = {}
         self.sigalloc = 0xFFFF
         self.nest = 0
         self.pools = {}
         self.ports = {}
+        self.int_servers = {}                         # interrupt number -> [Interrupt nodes]
 
     # ---- helpers ----
     def alloc(self, size: int, clear: bool = True, align: int = 8) -> int:  #vers 1
@@ -109,10 +126,18 @@ class Exec(Devices):
                 return a
         return 0
 
-    def free(self, addr: int, size: int) -> None:  #vers 1
+    def free(self, addr: int, size: int) -> None:  #vers 2
+        """Give a block back; parts outside the RAM regions (a NULL pointer, the vector table, the chips) are ignored."""
         size = (size + 7) & ~7
+        if not addr or size <= 0:
+            return
         fl = self.free_list
-        fl.append((addr, addr + size))
+        for _n, _attr, lower, upper in self.regions():
+            s, e = max(addr, lower), min(addr + size, upper)
+            if s < e:
+                fl.append((s, e))
+        if not fl:
+            return
         fl.sort()
         out = [fl[0]]
         for s, e in fl[1:]:
@@ -183,14 +208,74 @@ class Exec(Devices):
         if a:
             self.free(a - 8, self.bus.r32(a - 8))
 
-    def f_AvailMem(self):  #vers 1
-        cpu = self.cpu
-        sizes = [e - s for s, e in self.free_list]
-        cpu.d[0] = max(sizes, default=0) if cpu.d[1] & 0x20000 else sum(sizes)
+    def regions(self) -> list:  #vers 1
+        """Memory regions as (name, attributes, lower, upper): chip RAM below 2 MB, fast RAM above it."""
+        from apps.core.chips import WINDOW
+        top = self.m.bus.size - 0x1000
+        lo, hi = WINDOW
+        out = [("chip memory", MEMF_CHIP | MEMF_PUBLIC, 0x2000, min(CHIP_TOP, top))]
+        if top > CHIP_TOP:
+            out.append(("expansion memory", MEMF_FAST | MEMF_PUBLIC, CHIP_TOP, min(lo, top)))
+        if top > hi:
+            out.append(("expansion memory", MEMF_FAST | MEMF_PUBLIC, hi, top))
+        return out
 
-    def f_TypeOfMem(self):  #vers 1
+    def free_in(self, lower: int, upper: int) -> list:  #vers 1
+        """Free block sizes inside [lower, upper)."""
+        return [min(e, upper) - max(s, lower) for s, e in self.free_list if s < upper and e > lower]
+
+    def mem_stats(self) -> dict:  #vers 1
+        """{"chip": (free, total), "fast": (free, total)} in bytes, for the AvailMem call and desktop widgets."""
+        out = {"chip": [0, 0], "fast": [0, 0]}
+        for _n, attr, lower, upper in self.regions():
+            k = "chip" if attr & MEMF_CHIP else "fast"
+            out[k][0] += sum(self.free_in(lower, upper))
+            out[k][1] += upper - lower
+        return {k: tuple(v) for k, v in out.items()}
+
+    def make_mem_list(self, base: int) -> None:  #vers 1
+        """ExecBase MemList: one MemHeader per region, as Kickstart builds them."""
+        b = self.bus
+        self.new_list(base + 322)
+        self.mem_headers = []
+        for name, attr, lower, upper in self.regions():
+            mh = self.alloc(32)
+            nm = self.alloc(len(name) + 4)
+            self.put_cstr(nm, name)
+            b.w8(mh + 8, 10)                                # NT_MEMORY
+            b.w8(mh + 9, 0xF6 if attr & MEMF_CHIP else 0)   # chip is searched last (priority -10)
+            b.w32(mh + 10, nm)
+            b.w16(mh + 14, attr)
+            b.w32(mh + 20, lower)
+            b.w32(mh + 24, upper)
+            self.cpu.a[0], self.cpu.a[1] = base + 322, mh
+            self.f_AddTail()
+            self.mem_headers.append((mh, lower, upper))
+        self.update_mem_list()
+
+    def update_mem_list(self) -> None:  #vers 1
+        """Refresh each MemHeader's mh_Free from the allocator."""
+        for mh, lower, upper in getattr(self, "mem_headers", ()):
+            self.bus.w32(mh + 28, sum(self.free_in(lower, upper)))
+
+    def f_AvailMem(self):  #vers 2
+        """Free memory of the requested kind (MEMF_CHIP, MEMF_FAST or any); MEMF_LARGEST gives the biggest block."""
+        cpu = self.cpu
+        want = cpu.d[1]
+        sizes = []
+        for _n, attr, lower, upper in self.regions():
+            if want & (MEMF_CHIP | MEMF_FAST) and not want & attr & (MEMF_CHIP | MEMF_FAST):
+                continue
+            sizes += self.free_in(lower, upper)
+        if want & 0x80000:                                  # MEMF_TOTAL
+            sizes = [upper - lower for _n, attr, lower, upper in self.regions()
+                     if not want & (MEMF_CHIP | MEMF_FAST) or want & attr & (MEMF_CHIP | MEMF_FAST)]
+        cpu.d[0] = max(sizes, default=0) if want & 0x20000 else sum(sizes)
+        self.update_mem_list()
+
+    def f_TypeOfMem(self):  #vers 2
         a = self.cpu.a[1]
-        self.cpu.d[0] = 5 if a < self.bus.size else 0
+        self.cpu.d[0] = next((attr for _n, attr, lower, upper in self.regions() if lower <= a < upper), 0)
 
     def f_CopyMem(self):  #vers 1
         cpu = self.cpu
@@ -211,6 +296,34 @@ class Exec(Devices):
 
     def f_GetCC(self):  #vers 1
         self.cpu.d[0] = self.cpu.sr & 0xFFFF
+
+    def f_Supervisor(self):  #vers 1
+        """Run the routine at A5 in supervisor mode; it ends with RTE, which returns to the caller."""
+        cpu = self.cpu
+        ret = cpu.pop32()                                # the caller's return address
+        if not cpu.s and not cpu.sp.get("i"):
+            cpu.sp["i"] = self.alloc(0x2000) + 0x2000    # a supervisor stack, made on first use
+        old = cpu.sr
+        cpu.set_sr((old | 0x2000) & ~0xC000)
+        cpu._frame0(old, ret, 32)                        # the frame a TRAP #0 would push
+        cpu.push32(cpu.a[5])                             # the hook's return pops this into PC
+
+    def f_OpenResource(self):  #vers 1
+        """Find a resource in ExecBase's ResourceList; none are made yet, so unknown ones give 0, as on a bare Amiga."""
+        name = self.cstr(self.cpu.a[1]) if self.cpu.a[1] else ""
+        self.cpu.d[0] = self.resources.get(name.lower(), 0) if hasattr(self, "resources") else 0
+
+    def f_AddResource(self):  #vers 1
+        node = self.cpu.a[1]
+        name = self.cstr(self.bus.r32(node + 10)) if self.bus.r32(node + 10) else ""
+        if not hasattr(self, "resources"):
+            self.resources = {}
+        self.resources[name.lower()] = node
+
+    def f_RemResource(self):  #vers 1
+        for k, v in list(getattr(self, "resources", {}).items()):
+            if v == self.cpu.a[1]:
+                del self.resources[k]
 
     def f_SuperState(self):  #vers 1
         self.cpu.d[0] = self.cpu.a[7]
@@ -303,6 +416,17 @@ class Exec(Devices):
         b.w32(n + 4, p)
         b.w32(p, n)
         b.w32(cur + 4, n)
+
+    def f_AddIntServer(self):  #vers 1
+        """Add an interrupt server; vertical blank (5) servers run once a frame (Machine._interrupts)."""
+        servers = self.int_servers.setdefault(self.cpu.d[0] & 0xF, [])
+        if self.cpu.a[1] not in servers:
+            servers.append(self.cpu.a[1])
+
+    def f_RemIntServer(self):  #vers 1
+        servers = self.int_servers.get(self.cpu.d[0] & 0xF, [])
+        if self.cpu.a[1] in servers:
+            servers.remove(self.cpu.a[1])
 
     def f_FindName(self):  #vers 1
         cpu = self.cpu

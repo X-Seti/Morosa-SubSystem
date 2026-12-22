@@ -1,4 +1,4 @@
-#this belongs in apps/core/intuition.py - Version: 1
+#this belongs in apps/core/intuition.py - Version: 2
 # X-Seti - November 17 2026 - Morosa - Morosa intuition.library.
 
 """
@@ -8,6 +8,7 @@ Morosa intuition.library - screens, windows and IDCMP messages; each window owns
 ##Methods list -
 # Intuition
 # Intuition._alloc_port
+# Intuition._public
 # Intuition._screen
 # Intuition._tags
 # Intuition._window
@@ -40,9 +41,11 @@ Morosa intuition.library - screens, windows and IDCMP messages; each window owns
 # Intuition.f_WindowLimits
 # Intuition.f_WindowToBack
 # Intuition.f_WindowToFront
+# Intuition.fill_base
 # Intuition.post
 
 from apps.core.exec import Unimplemented
+from apps.core.gadgets import Gadgets
 
 TAG_USER = 0x80000000
 SA, WA = TAG_USER + 0x20, TAG_USER + 0x63
@@ -52,7 +55,7 @@ WB_PALETTE = {0: (170, 170, 170), 1: (0, 0, 0), 2: (255, 255, 255), 3: (102, 136
 IDCMP_CLOSEWINDOW = 0x200
 
 
-class Intuition:
+class Intuition(Gadgets):
     """intuition.library functions; f_<Name> reads registers from the CPU."""
 
     def __init__(self, machine):  #vers 1
@@ -64,6 +67,26 @@ class Intuition:
         self.windows = []
         self.wb = 0
         self.front = 0
+        self.pressed = None
+
+    def fill_base(self, base: int) -> None:  #vers 1
+        """IntuitionBase: the Workbench screen is the first and active screen."""
+        self.base = base
+        self._public()
+
+    def _public(self) -> None:  #vers 1
+        """Keep IntuitionBase's ActiveWindow, ActiveScreen and FirstScreen up to date."""
+        base = getattr(self, "base", 0)
+        if not base:
+            return
+        b = self.bus
+        if not self.screens:
+            self._wb_screen()
+        b.w32(base + 52, self.windows[-1] if self.windows else 0)
+        b.w32(base + 56, self.front or self.screens[-1])
+        b.w32(base + 60, self.screens[0])
+        for s, nxt in zip(self.screens, self.screens[1:] + [0]):
+            b.w32(s, nxt)                               # Screen.NextScreen
 
     # ---- helpers ----
     def _tags(self, a: int) -> dict:  #vers 1
@@ -100,7 +123,7 @@ class Intuition:
         self.ex.new_list(p + 20)
         return p
 
-    def _screen(self, w: int, h: int, depth: int, title: str, left: int = 0, top: int = 0) -> int:  #vers 1
+    def _screen(self, w: int, h: int, depth: int, title: str, left: int = 0, top: int = 0) -> int:  #vers 2
         b, ex = self.bus, self.ex
         gfx = self.m.owners["graphics"]
         s = ex.alloc(SCREEN_SIZE)
@@ -138,6 +161,7 @@ class Intuition:
         b.w16(vp + 26, h)
         self.screens.append(s)
         self.front = s
+        self._public()
         return s
 
     def _wb_screen(self) -> int:  #vers 1
@@ -145,7 +169,7 @@ class Intuition:
             self.wb = self._screen(640, 256, 2, "Workbench Screen")
         return self.wb
 
-    def _window(self, x, y, w, h, title, scr, idcmp, flags, pens=(0, 1), minmax=(0, 0, 0, 0)) -> int:  #vers 1
+    def _window(self, x, y, w, h, title, scr, idcmp, flags, pens=(0, 1), minmax=(0, 0, 0, 0)) -> int:  #vers 2
         b, ex = self.bus, self.ex
         gfx = self.m.owners["graphics"]
         win = ex.alloc(WINDOW_SIZE)
@@ -185,6 +209,7 @@ class Intuition:
         b.w32(win, b.r32(scr + 4))
         b.w32(scr + 4, win)
         self.windows.append(win)
+        self._public()
         return win
 
     def _title(self, win: int, title: str) -> None:  #vers 1
@@ -255,10 +280,13 @@ class Intuition:
         h = 256 if h >> 31 or h in (0xFFFF, 0xFFFFFFFF) else h
         cpu.d[0] = self._screen(w, h, dp or 2, self.ex.cstr(tt) if tt else "")
 
-    def f_CloseScreen(self):  #vers 1
+    def f_CloseScreen(self):  #vers 2
         s = self.cpu.a[0]
         if s in self.screens:
             self.screens.remove(s)
+        if self.front == s:
+            self.front = self.screens[-1] if self.screens else 0
+        self._public()
         self.cpu.d[0] = 0xFFFFFFFF
 
     def f_ScreenToFront(self):  #vers 1
@@ -329,11 +357,12 @@ class Intuition:
         cpu.d[0] = self._window(g(1, d["x"]), g(2, d["y"]), w, h, self.ex.cstr(tt) if tt else "", scr,
                                 g(7, d["idcmp"]), flags)
 
-    def f_CloseWindow(self):  #vers 1
+    def f_CloseWindow(self):  #vers 2
         win = self.cpu.a[0]
         b = self.bus
         if win in self.windows:
             self.windows.remove(win)
+        self._public()
         scr = b.r32(win + 46)
         prev = scr + 4
         while b.r32(prev) not in (0, win):
@@ -409,9 +438,14 @@ class Intuition:
         cpu.d[0] = 0 if pick == len(buttons) - 1 else pick + 1
 
     # ---- events ----
-    def post(self, win: int, cls: int, code: int = 0, qual: int = 0, addr: int = 0, x: int = 0, y: int = 0) -> bool:  #vers 1
+    def post(self, win: int, cls: int, code: int = 0, qual: int = 0, addr: int = 0, x: int = 0, y: int = 0) -> bool:  #vers 2
         """Queue an IntuiMessage on the window's port when its IDCMP mask wants the class."""
         b = self.bus
+        if cls == 0x8 and win in self.windows and self.click(win, code, x, y):
+            return True
+        if cls == 0x10 and self.pressed and self.pressed[0] == win and b.r32(self.pressed[1] + 34) \
+                and b.r16(self.pressed[1] + 16) & 0x7 == 3:
+            self.drag_prop(win, x, y)                   # dragging a scroll bar knob
         if win not in self.windows or not b.r32(win + 82) & cls:
             return False
         port = b.r32(win + 86)

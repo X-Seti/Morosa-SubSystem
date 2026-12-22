@@ -1,0 +1,126 @@
+#this belongs in apps/methods/amiga_filetype.py - Version: 1
+# X-Seti - December 22 2026 - Morosa - Amiga program file type for the Linux desktop.
+
+"""
+Morosa Amiga file type - recognises Amiga programs (hunk files, which start 00 00 03 F3) and
+registers them with the desktop: a MIME type, a .desktop handler that opens them with morosa-run,
+and the default-application link. Everything goes in the user's own folders; nothing needs sudo.
+binfmt_misc (running Amiga programs straight from a terminal) needs root, so only the command is shown.
+"""
+
+##Methods list -
+# binfmt_help
+# install
+# is_amiga_program
+# kind
+# uninstall
+
+import os
+import shutil
+import subprocess
+
+HUNK_HEADER = b"\x00\x00\x03\xf3"
+MIME_TYPE = "application/x-amiga-executable"
+LIBRARY_ENDINGS = (".library", ".device", ".resource", ".datatype", ".gadget", ".image", ".class", ".font")
+
+MIME_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-amiga-executable">
+    <comment>Amiga program</comment>
+    <generic-icon name="application-x-executable"/>
+    <magic priority="60">
+      <match type="big32" offset="0" value="0x000003f3"/>
+    </magic>
+  </mime-type>
+</mime-info>
+"""
+
+DESKTOP = """[Desktop Entry]
+Type=Application
+Name=Morosa Amiga program
+GenericName=Amiga program runner
+Comment=Run Amiga programs on the Linux desktop with Morosa
+Exec={exe} %f
+Icon={icon}
+Terminal=false
+NoDisplay=true
+MimeType=application/x-amiga-executable;
+Categories=System;Emulator;
+"""
+
+
+def _data_home() -> str:
+    return os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+
+
+def kind(path: str) -> str:  #vers 1
+    """'program', 'library' (a hunk file meant to be opened, not run), or '' when it isn't an Amiga hunk file."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4)
+    except OSError:
+        return ""
+    if head != HUNK_HEADER:
+        return ""
+    return "library" if path.lower().endswith(LIBRARY_ENDINGS) else "program"
+
+
+def is_amiga_program(path: str) -> bool:  #vers 1
+    return kind(path) == "program"
+
+
+def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 1
+    """Register the file type for this user; returns lines describing what was done."""
+    data = _data_home()
+    done = []
+    mime_dir = os.path.join(data, "mime", "packages")
+    os.makedirs(mime_dir, exist_ok=True)
+    with open(os.path.join(mime_dir, "morosa-amiga.xml"), "w") as f:
+        f.write(MIME_XML)
+    done.append(f"MIME type {MIME_TYPE} -> {mime_dir}/morosa-amiga.xml")
+    app_dir = os.path.join(data, "applications")
+    os.makedirs(app_dir, exist_ok=True)
+    with open(os.path.join(app_dir, "morosa-run.desktop"), "w") as f:
+        f.write(DESKTOP.format(exe=exe, icon=icon or "application-x-executable"))
+    done.append(f"Handler -> {app_dir}/morosa-run.desktop")
+    bin_dir = os.path.expanduser("~/.local/bin")
+    os.makedirs(bin_dir, exist_ok=True)
+    link = os.path.join(bin_dir, "morosa-run")
+    if os.path.islink(link) or not os.path.exists(link):
+        if os.path.islink(link):
+            os.remove(link)
+        os.symlink(exe, link)
+        done.append(f"Command -> {link}")
+    for cmd in (["update-mime-database", os.path.join(data, "mime")],
+                ["update-desktop-database", app_dir],
+                ["xdg-mime", "default", "morosa-run.desktop", MIME_TYPE]):
+        if shutil.which(cmd[0]):
+            run(cmd, check=False)
+            done.append("Ran " + " ".join(cmd))
+        else:
+            done.append(f"Skipped {cmd[0]} (not installed)")
+    return done
+
+
+def uninstall(run=subprocess.run) -> list:  #vers 1
+    data = _data_home()
+    done = []
+    for p in (os.path.join(data, "mime", "packages", "morosa-amiga.xml"),
+              os.path.join(data, "applications", "morosa-run.desktop"),
+              os.path.expanduser("~/.local/bin/morosa-run")):
+        if os.path.lexists(p):
+            os.remove(p)
+            done.append(f"Removed {p}")
+    for cmd in (["update-mime-database", os.path.join(data, "mime")],
+                ["update-desktop-database", os.path.join(data, "applications")]):
+        if shutil.which(cmd[0]):
+            run(cmd, check=False)
+    return done
+
+
+def binfmt_help(exe: str) -> str:  #vers 1
+    """The root-only step that lets a terminal run Amiga programs directly (./SysInfo)."""
+    return ("To run Amiga programs straight from a terminal, register them with binfmt_misc (needs root):\n"
+            f"  echo ':amiga-hunk:M::\\x00\\x00\\x03\\xf3::{exe}:' | sudo tee /proc/sys/fs/binfmt_misc/register\n"
+            "To make it permanent, put the part inside the quotes in /etc/binfmt.d/amiga-hunk.conf.\n"
+            "Amiga programs then also need their execute bit: chmod +x PROGRAM")

@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+#this belongs in root /morosa-run - Version: 1
+# X-Seti - December 22 2026 - Morosa - Run one Amiga program on the Linux desktop.
+
+"""
+morosa-run - runs an Amiga program through Morosa's Amiga layer, without a Workbench screen.
+Its windows open as ordinary Linux windows; a program that opens its own screen (a game,
+a tool like SysInfo) gets one resizable window, with F11 or Alt+Enter for full screen.
+
+  morosa-run PROGRAM [ARGUMENTS...]     run an Amiga program
+  morosa-run --install                  open Amiga programs from the file manager with morosa-run
+  morosa-run --uninstall                remove that again
+  morosa-run --binfmt                   show how to run Amiga programs straight from a terminal
+
+Text the program prints goes to the terminal when there is one, otherwise to a console window.
+PROGDIR: is the program's folder, and the current folder is where morosa-run was started.
+"""
+
+##Methods list -
+# Console
+# Console._show
+# Console.add
+# error_box
+# main
+# parse
+
+import os
+import sys
+import threading
+
+ROOT = os.path.dirname(os.path.realpath(__file__))
+sys.path.insert(0, ROOT)
+
+from apps.methods import amiga_filetype as ft
+
+
+def parse(argv: list) -> dict:  #vers 1
+    """Options before the program name; everything after it goes to the program."""
+    opts = {"cpu": 68020, "action": "run", "program": "", "args": []}
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a in ("-h", "--help"):
+            opts["action"] = "help"
+        elif a in ("--install", "--uninstall", "--binfmt"):
+            opts["action"] = a[2:]
+        elif a == "--cpu" and i + 1 < len(argv):
+            i += 1
+            opts["cpu"] = int(argv[i])
+        elif a == "--":
+            if i + 1 < len(argv):
+                opts["program"], opts["args"] = argv[i + 1], argv[i + 2:]
+            break
+        elif a.startswith("-") and not opts["program"]:
+            raise SystemExit(f"morosa-run: unknown option {a} (see morosa-run --help)")
+        else:
+            opts["program"], opts["args"] = a, argv[i + 1:]
+            break
+        i += 1
+    return opts
+
+
+def error_box(title: str, text: str) -> None:  #vers 1
+    """Show an error the person can see when there is no terminal."""
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY") or os.environ.get("QT_QPA_PLATFORM")):
+        return                                            # no desktop to show it on; the message went to stderr
+    from PyQt6.QtWidgets import QApplication, QMessageBox
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    QMessageBox.warning(None, title, text)
+
+
+class Console:
+    """A plain text window for what the program prints, made the first time it prints."""
+
+    def __init__(self, title: str):  #vers 1
+        from PyQt6.QtCore import QObject, pyqtSignal
+
+        class _Bridge(QObject):
+            text = pyqtSignal(str)
+
+        self.title, self.view = title, None
+        self.bridge = _Bridge()
+        self.bridge.text.connect(self._show)
+
+    def add(self, data: bytes) -> None:  #vers 1
+        """Called from the machine thread."""
+        self.bridge.text.emit(data.decode("latin-1"))
+
+    def _show(self, text: str) -> None:  #vers 1
+        from PyQt6.QtGui import QFont, QTextCursor
+        from PyQt6.QtWidgets import QPlainTextEdit
+        if self.view is None:
+            self.view = QPlainTextEdit()
+            self.view.setReadOnly(True)
+            self.view.setFont(QFont("monospace"))
+            self.view.setWindowTitle(self.title + " - output")
+            self.view.resize(640, 300)
+            self.view.show()
+        self.view.moveCursor(QTextCursor.MoveOperation.End)
+        self.view.insertPlainText(text.replace("\r", ""))
+
+
+def main(argv: list) -> int:  #vers 1
+    opts = parse(argv)
+    exe = os.path.realpath(__file__)
+    tty = sys.stdout.isatty()
+    if opts["action"] == "help" or (opts["action"] == "run" and not opts["program"]):
+        print(__doc__.strip())
+        return 0 if opts["action"] == "help" else 2
+    if opts["action"] == "install":
+        icon = os.path.join(ROOT, "App_icon.webp")
+        for line in ft.install(exe, icon if os.path.exists(icon) else ""):
+            print(line)
+        print("\n" + ft.binfmt_help(exe))
+        return 0
+    if opts["action"] == "uninstall":
+        for line in ft.uninstall() or ["Nothing was installed."]:
+            print(line)
+        return 0
+    if opts["action"] == "binfmt":
+        print(ft.binfmt_help(exe))
+        return 0
+
+    path = os.path.abspath(opts["program"])
+    name = os.path.basename(path)
+    problem = ""
+    if not os.path.isfile(path):
+        problem = f"{opts['program']}: no such file."
+    elif ft.kind(path) == "library":
+        problem = f"{name} is an Amiga library or device. Programs open it; it can't be run on its own."
+    elif ft.kind(path) != "program":
+        problem = f"{name} is not an Amiga program (Amiga programs start with the bytes 00 00 03 F3)."
+    if problem:
+        print("morosa-run: " + problem, file=sys.stderr)
+        if not tty:
+            error_box("Morosa", problem)
+        return 2
+
+    from apps.methods import config
+    if config.xwayland() and os.environ.get("XDG_SESSION_TYPE") == "wayland" and os.environ.get("DISPLAY"):
+        os.environ.setdefault("QT_QPA_PLATFORM", "xcb")
+    from PyQt6.QtCore import QTimer
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    app.setApplicationName("Morosa - " + name)
+    app.setQuitOnLastWindowClosed(False)
+
+    from apps.core import machine as mm
+    from apps.core.exec import Unimplemented
+    from apps.gui.display import Display
+    from apps.methods import shell as sh
+
+    console = None if tty else Console(name)
+    out = (lambda b: (sys.stdout.write(b.decode("latin-1")), sys.stdout.flush())) if tty else console.add
+    inp = (lambda: sys.stdin.buffer.readline()) if tty and sys.stdin.isatty() else (lambda: b"")
+    shell = sh.Shell(config.ensure_amisys(), out=lambda x: None)
+    shell.vols["progdir"] = os.path.dirname(path)         # PROGDIR: is the program's own folder
+    shell.vols["here"] = os.getcwd()                      # the folder morosa-run was started in
+    shell.cwd = ("here", [])
+    m = mm.Machine(shell, opts["cpu"], out=out, inp=inp)
+    m.dos.progdir = "PROGDIR:"
+    display = Display()
+    display.attach(m)
+
+    result = {}
+
+    def work():
+        try:
+            result["rc"] = m.run(path, " ".join(opts["args"]))
+        except Unimplemented as e:
+            result["error"] = f"{name} needs {str(e).replace('Unimplemented: ', '')}, which Morosa doesn't have yet."
+        except mm.Guru as e:
+            result["error"] = "" if str(e) == "stopped" else f"{name} stopped: {e}"
+        except Exception as e:                            # a crash in Morosa itself
+            result["error"] = f"{name} stopped: {type(e).__name__}: {e}"
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+
+    def check():
+        if thread.is_alive():
+            return
+        timer.stop()
+        err = result.get("error")
+        if err:
+            print("morosa-run: " + err, file=sys.stderr)
+            if not tty:
+                error_box("Morosa", err)
+        if console is not None and console.view is not None and console.view.isVisible():
+            console.view.setWindowTitle(name + " - finished")
+            app.setQuitOnLastWindowClosed(True)            # leave the output up until it's closed
+            display.timer.stop()
+            for v in list(display.views.values()) + list(display.screen_views.values()):
+                v.deleteLater()
+            return
+        app.quit()
+
+    timer = QTimer()
+    timer.timeout.connect(check)
+    timer.start(100)
+    app.exec()
+    m.abort = True
+    if "error" in result and result["error"]:
+        return 20
+    return result.get("rc", 0) & 0xFF
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

@@ -1,4 +1,4 @@
-#this belongs in apps/core/machine.py - Version: 2
+#this belongs in apps/core/machine.py - Version: 3
 # X-Seti - November 17 2026 - Morosa - Morosa Machine.
 
 """
@@ -12,6 +12,8 @@ Morosa Machine - memory, CPU, ExecBase, libraries and a process; runs hunk execu
 # Machine._finish_process
 # Machine._guru
 # Machine._hook
+# Machine._interrupts
+# Machine._link_library
 # Machine.add_library
 # Machine.boot
 # Machine.find_task
@@ -30,6 +32,7 @@ import os
 import queue
 
 from apps.core import hunk as morosa_hunk
+from apps.core.chips import Chips, WINDOW
 from apps.core.cpu import CPU
 from apps.methods.bus import Bus
 from apps.core.devices import Timer
@@ -54,6 +57,12 @@ class ProgramExit(Exception):
         self.rc = rc
 
 
+# Libraries a Kickstart 3.x ROM holds; they are in LibList from the start
+# Public size of library bases that programs read fields from (GfxBase, IntuitionBase).
+BASE_SIZES = {"graphics": 0x300, "intuition": 0x80}
+ROM_LIBRARIES = ("expansion", "utility", "graphics", "layers", "intuition", "keymap", "dos")
+
+
 class Guru(Exception):
     """The program caused a CPU exception."""
 
@@ -61,8 +70,10 @@ class Guru(Exception):
 class Machine:
     """One emulated Amiga with a CPU and the Morosa libraries."""
 
-    def __init__(self, shell, model: int = 68020, ram: int = 16 * 1024 * 1024, out=None, inp=None):  #vers 1
+    def __init__(self, shell, model: int = 68020, ram: int = 16 * 1024 * 1024, out=None, inp=None):  #vers 2
         self.bus = Bus(ram)
+        self.chips = Chips()                         # programs that read the hardware find a PAL AGA Amiga
+        self.chips.attach(self.bus)
         self.cpu = CPU(self.bus, model)
         self.model = model
         self.exec = Exec(self)
@@ -90,35 +101,68 @@ class Machine:
         self.base = self.add_library("exec", 47, 0x240)
         self.bus.w32(4, self.base)
         self._execbase()
+        self._link_library(self.base)                # exec's own lists exist only now
         self.process = self.make_process("Morosa")
         self.dos = Dos(self, shell, out, inp)
         self.owners["dos"] = self.dos
         self._finish_process()
+        for name in ROM_LIBRARIES:                   # as in a Kickstart ROM: in LibList before anyone opens them
+            if name not in self.libs:
+                self.add_library(name, 47)
 
     # ---- setup ----
-    def _guru(self) -> None:  #vers 1
+    def _guru(self) -> None:  #vers 2
         a = self.exec.alloc(8)
 
         def trap(cpu):
             sp = cpu.a[7]
+            vec = self.bus.r16(sp + 6) >> 2 & 0xFF
+            task = self.bus.r32(self.base + 276) or self.process
+            handler = self.bus.r32(task + 50) if task else 0    # tc_TrapCode: the task's own trap handler
+            if handler and handler != a and vec != 2:
+                cpu.push32(vec)                                 # AmigaOS passes the vector number on the stack
+                cpu.pc = handler
+                return
             raise Guru(f"CPU exception vector {self.bus.r16(sp + 6) >> 2} at pc {self.bus.r32(sp + 2):08x}")
 
         self.cpu.hooks[a] = trap
         for v in range(2, 64):
             self.bus.w32(v * 4, a)
 
-    def _execbase(self) -> None:  #vers 1
+    def _execbase(self) -> None:  #vers 2
         b, w = self.base, self.bus
-        w.w32(62, 0x200000)
+        w.w32(b + 62, 0x200000)                      # MaxLocMem: top of chip RAM
+        w.w32(b + 78, w.size - 0x1000)                # MaxExtMem: top of fast RAM
         w.w16(b + 296, _ATTN.get(self.model, 0) | (0x30 if self.cpu.fpu else 0) | (0x40 if self.model >= 68040 and self.cpu.fpu else 0))
         w.w8(b + 530, 50)
         w.w8(b + 531, 50)
         for off in (300, 350, 378, 392, 406, 420):
             self.exec.new_list(b + off)
+        self.exec.make_mem_list(b)
 
-    def add_library(self, name: str, version: int, pos: int = 34) -> int:  #vers 1
+    def _interrupts(self) -> None:  #vers 1
+        """Once a frame, call the vertical blank servers, as the Amiga's level 3 interrupt does."""
+        frame = self.chips._beam()[0]
+        if frame == getattr(self, "last_frame", frame - 1):
+            return
+        self.last_frame = frame
+        for node in list(self.exec.int_servers.get(5, [])):
+            b = self.bus
+            self.exec.call(b.r32(node + 18), a={0: 0xDFF000, 1: b.r32(node + 14), 5: b.r32(node + 18), 6: self.base})
+
+    def _link_library(self, base: int) -> None:  #vers 1
+        """Add a library node to ExecBase->LibList, as AddLibrary does; programs search that list by name."""
+        b, lst = self.bus, self.base + 378
+        tail = b.r32(lst + 8)
+        b.w32(base, lst + 4)
+        b.w32(base + 4, tail)
+        b.w32(tail, base)
+        b.w32(lst + 8, base)
+
+    def add_library(self, name: str, version: int, pos: int = 34) -> int:  #vers 3
         """Create a library base with one hook per fd entry."""
         fns = _LVO.get(name, {})
+        pos = max(pos, BASE_SIZES.get(name, 0))
         neg = max((-o for o, _ in fns.values()), default=6) + 6
         neg = (neg + 3) & ~3
         blk = self.exec.alloc(neg + pos + 8)
@@ -139,6 +183,10 @@ class Machine:
             self.bus.w16(slot, 0x4E75)
             self.cpu.hooks[slot] = self._hook(name, fname, owner)
         self.libs[name] = base
+        if hasattr(owner, "fill_base"):
+            owner.fill_base(base)
+        if name != "exec":                           # exec is linked once its lists are set up
+            self._link_library(base)
         return base
 
     def _hook(self, lib: str, fname: str, owner):  #vers 1
@@ -333,7 +381,7 @@ class Machine:
         cpu.set_sr(0)
         cpu.a[7] = top
 
-    def run(self, path: str, args: str = "", max_steps: int = 500_000_000) -> int:  #vers 1
+    def run(self, path: str, args: str = "", max_steps: int = 500_000_000) -> int:  #vers 2
         """Load and run a hunk executable; returns the return code."""
         data = open(path, "rb").read()
         bptr, segs = morosa_hunk.load(data, self.bus, lambda n: self.exec.alloc(n))
@@ -361,6 +409,10 @@ class Machine:
                 n += 1
                 if n & 0xFFF == 0 and self.abort:
                     raise Guru("stopped")
+                if n & 0x3FF == 0 and self.exec.int_servers:
+                    self._interrupts()
+                if n & 0xFFFF == 0:
+                    self.exec.update_mem_list()
                 if n >= max_steps:
                     raise Guru("step limit reached")
         except ProgramExit as e:

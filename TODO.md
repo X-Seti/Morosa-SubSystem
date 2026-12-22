@@ -6,6 +6,23 @@
 3. Workbench shares the desktop: walk Intuition's window list in guest memory (IntuitionBase > FirstScreen > FirstWindow, LeftEdge / TopEdge / Width / Height), show each Amiga window as its own desktop window, input back through the magic mouse. Wayland does not let programs place windows: XWayland or a KWin script for exact positions. Amiga borders, or KWin with App Settings' Amiga gadgets.
 4. OS layer: extend the per-window display (apps/gui/display.py): icons, hidden screens, same window handling as 3.
 
+## Amiga layer - Amiga programs on the Linux desktop, like Wine (Dec 22 2026)
+Rule: any program that opens its own screen, or a game, comes up in a resizable window, with a full-screen toggle.
+1. morosa-run and the Amiga program file type - done Dec 22. Tested with SysInfo 4.4 (own screen, gadgets, memory window).
+   - No-terminal programs that read input get end-of-file; add an input line to the console window.
+   - Screen views: menus (right button), screen title bar, screen depth gadgets not drawn yet.
+   - Real layers: windows on a custom screen are drawn over the screen bitmap, not clipped into it.
+2. Dolphin: .info icons as thumbnails (thumbnailer), Open with Morosa in the right-click menu.
+3. AppIcons and the tray: programs that add AppIcons / AppMenuItems show them in the system tray.
+4. Desktop widget for the Amiga layer: Plasma 6 widget first, then a MATE panel applet and a GNOME Shell
+   extension, a tray icon for anything else. Shows chip and fast memory free / total (Exec.mem_stats),
+   the virtual chipset, running Amiga programs, shared drives (Linux folders mounted as Amiga volumes,
+   free space, reads and writes). Buttons: start, reset, pause, close.
+5. Programs and games that open their own screen: done for intuition screens (apps/gui/screen_view.py,
+   F11 / Alt+Enter full screen). Next: programs that take over the hardware (games) through the full chipset.
+6. Kickstart fallback: programs the OS layer can't run go to a real Kickstart machine, with their windows cut out.
+7. RTG: Picasso IV with Picasso96 2.0 (free for PicassoIV users, has uaegfx.card); a uaegfx-style board for desktop-sized modes.
+
 - Split the Motarolla CPU into M68000.py M68010.py, M68020.py so on as this links in with the Virtual Emulation project where you seen the Virtual components on a Virtual PCB
 - 
 - Kickstart 1.3 idles at STOP after chip setup; find missing interrupt or device.

@@ -1,4 +1,4 @@
-#this belongs in apps/methods/bus.py - Version: 1
+#this belongs in apps/methods/bus.py - Version: 2
 # X-Seti - November 21 2026 - Morosa - Memory bus shared by the 68k cores.
 
 """
@@ -42,9 +42,10 @@ class AddressError(Exception):
 class Bus:
     """Flat RAM plus hooked address ranges for chips and library stubs."""
 
-    def __init__(self, size: int = 16 * 1024 * 1024):  #vers 1
+    def __init__(self, size: int = 16 * 1024 * 1024):  #vers 2
         self.ram = bytearray(size)
         self.size = size
+        self.fast = size                            # plain RAM below this; above it, hooks (OS layer chips window)
         self.ranges = []
         self.amask = 0xFFFFFFFF
         self.strict = False
@@ -80,15 +81,15 @@ class Bus:
             return (lambda a, size, v=0: None) if write else (lambda a, size: self.open_value)
         raise BusError(f"bus error at {a:08x}")
 
-    def r8(self, a):  #vers 2
+    def r8(self, a):  #vers 3
         a &= self.amask
         if self.xl:
             a = self.mmu.xlate(a, False, self.sup) & self.amask
-        if a < self.size:
+        if a < self.fast:
             return self.ram[a]
         return self._hook(a, False)(a, 0) & 0xFF
 
-    def r16(self, a):  #vers 3
+    def r16(self, a):  #vers 4
         a &= self.amask
         if self.xl:
             if (a & self.mmu.pmask) == self.mmu.pmask:
@@ -96,7 +97,7 @@ class Bus:
             a = self.mmu.xlate(a, False, self.sup) & self.amask
         if self.strict and a & 1:
             raise AddressError(a)
-        if a + 1 < self.size:
+        if a + 1 < self.fast:
             r = self.ram
             return (r[a] << 8) | r[a + 1]
         o = a - self.rom_lo
@@ -104,7 +105,7 @@ class Bus:
             return (self.rom[o] << 8) | self.rom[o + 1]
         return self._hook(a, False)(a, 1) & 0xFFFF
 
-    def r32(self, a):  #vers 3
+    def r32(self, a):  #vers 4
         a &= self.amask
         if self.xl:
             if (a & self.mmu.pmask) > self.mmu.pmask - 3:
@@ -112,7 +113,7 @@ class Bus:
             a = self.mmu.xlate(a, False, self.sup) & self.amask
         if self.strict and a & 1:
             raise AddressError(a)
-        if a + 3 < self.size:
+        if a + 3 < self.fast:
             r = self.ram
             return (r[a] << 24) | (r[a + 1] << 16) | (r[a + 2] << 8) | r[a + 3]
         o = a - self.rom_lo
@@ -120,16 +121,16 @@ class Bus:
             return int.from_bytes(self.rom[o:o + 4], "big")
         return self._hook(a, False)(a, 2) & 0xFFFFFFFF
 
-    def w8(self, a, v):  #vers 2
+    def w8(self, a, v):  #vers 3
         a &= self.amask
         if self.xl:
             a = self.mmu.xlate(a, True, self.sup) & self.amask
-        if a < self.size:
+        if a < self.fast:
             self.ram[a] = v & 0xFF
         else:
             self._hook(a, True)(a, 0, v & 0xFF)
 
-    def w16(self, a, v):  #vers 2
+    def w16(self, a, v):  #vers 3
         a &= self.amask
         if self.xl:
             if (a & self.mmu.pmask) == self.mmu.pmask:
@@ -139,13 +140,13 @@ class Bus:
             a = self.mmu.xlate(a, True, self.sup) & self.amask
         if self.strict and a & 1:
             raise AddressError(a, True)
-        if a + 1 < self.size:
+        if a + 1 < self.fast:
             self.ram[a] = (v >> 8) & 0xFF
             self.ram[a + 1] = v & 0xFF
         else:
             self._hook(a, True)(a, 1, v & 0xFFFF)
 
-    def w32(self, a, v):  #vers 2
+    def w32(self, a, v):  #vers 3
         a &= self.amask
         if self.xl:
             if (a & self.mmu.pmask) > self.mmu.pmask - 3:
@@ -155,7 +156,7 @@ class Bus:
             a = self.mmu.xlate(a, True, self.sup) & self.amask
         if self.strict and a & 1:
             raise AddressError(a, True)
-        if a + 3 < self.size:
+        if a + 3 < self.fast:
             r = self.ram
             r[a] = (v >> 24) & 0xFF
             r[a + 1] = (v >> 16) & 0xFF

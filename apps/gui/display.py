@@ -1,12 +1,15 @@
-#this belongs in apps/gui/display.py - Version: 1
+#this belongs in apps/gui/display.py - Version: 2
 # X-Seti - November 17 2026 - Morosa - Morosa Display.
 
 """
 Morosa Display - shows Amiga windows as Qt windows and sends mouse and key events back to the program.
+Windows on the Workbench screen each get their own Qt window; a program's own screen is shown whole
+in one resizable Qt window (apps/gui/screen_view.py).
 """
 
 ##Methods list -
 # Display
+# Display._screens
 # Display._sync
 # Display.attach
 # Display.request
@@ -23,6 +26,8 @@ import threading
 from PyQt6.QtCore import QObject, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtWidgets import QMessageBox, QWidget
+
+from apps.gui.screen_view import ScreenView
 
 IDCMP_MOUSEBUTTONS, IDCMP_MOUSEMOVE, IDCMP_CLOSEWINDOW, IDCMP_VANILLAKEY = 0x8, 0x10, 0x200, 0x200000
 SELECTDOWN, SELECTUP, MENUDOWN, MENUUP = 0x68, 0xE8, 0x69, 0xE9
@@ -78,7 +83,7 @@ class Display(QObject):
 
     def __init__(self, parent=None):  #vers 1
         super().__init__(parent)
-        self.machine, self.views = None, {}
+        self.machine, self.views, self.screen_views = None, {}, {}
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._sync)
         self.ask.connect(self._ask)
@@ -89,12 +94,13 @@ class Display(QObject):
         machine.live = True
         self.timer.start(40)
 
-    def _sync(self) -> None:  #vers 1
+    def _sync(self) -> None:  #vers 2
         m = self.machine
         if m is None:
             return
         it, g = m.owners["intuition"], m.owners["graphics"]
-        wins = list(it.windows)
+        self._screens(m, it)
+        wins = [w for w in it.windows if m.bus.r32(w + 46) == it.wb]
         for win in wins:
             b = m.bus
             view = self.views.get(win)
@@ -117,6 +123,25 @@ class Display(QObject):
                 view.update()
         for win in [w for w in self.views if w not in wins]:
             self.views.pop(win).deleteLater()
+
+    def _screens(self, m, it) -> None:  #vers 1
+        """A program's own screens: each one is a single resizable window (F11 for full screen)."""
+        b = m.bus
+        custom = [s for s in it.screens if s != it.wb]
+        for s in custom:
+            view = self.screen_views.get(s)
+            if view is None:
+                view = ScreenView(self, s)
+                self.screen_views[s] = view
+                w, h = b.r16(s + 12), b.r16(s + 14)
+                view.pix = (2 if w <= 320 else 1, 2 if h <= 256 else 1)
+                title = m.exec.cstr(b.r32(s + 22)) if b.r32(s + 22) else ""
+                view.setWindowTitle(title or "Amiga screen")
+                view.resize(w * view.pix[0], h * view.pix[1])
+                view.show()
+            view.compose()
+        for s in [s for s in self.screen_views if s not in custom]:
+            self.screen_views.pop(s).deleteLater()
 
     def request(self, title: str, text: str, buttons: list) -> int:  #vers 1
         job = {"title": title, "text": text, "buttons": buttons, "ev": threading.Event(), "pick": len(buttons) - 1}

@@ -1,5 +1,13 @@
 # Morosa ChangeLog
 
+- Dec 22 2026 - morosa-run: runs an Amiga program on the Linux desktop without a Workbench. Text goes to the terminal, or a console window when there is none. PROGDIR: is the program's folder. Refuses libraries and devices; clear messages for files that aren't Amiga programs and for calls Morosa doesn't have yet.
+- Dec 22 2026 - morosa-run --install: Amiga programs (files starting 00 00 03 F3) open with Morosa from the file manager (MIME type application/x-amiga-executable, .desktop handler, ~/.local/bin/morosa-run). --uninstall removes it; --binfmt shows the root-only step for running them straight from a terminal.
+- Dec 22 2026 - A program's own screen opens as one resizable window, aspect ratio kept, F11 or Alt+Enter for full screen. Clicks and keys go to the Amiga window under the pointer.
+- Dec 22 2026 - OS layer: virtual chipset (beam position, AGA chip IDs, CIA timers and time of day, interrupt bits), libraries in ExecBase's LibList, vertical blank interrupt servers, Supervisor, task trap handlers (tc_TrapCode), OpenResource, empty addresses read 0.
+- Dec 22 2026 - OS layer: gadgets (boolean and proportional, borders, texts, images), DrawBorder, PrintIText, DrawImage, ModifyProp; display database (FindDisplayInfo, GetDisplayInfoData, GetVPModeID); WaitBlit and friends.
+- Dec 22 2026 - OS layer: chip and fast memory regions in ExecBase's MemList; AvailMem and TypeOfMem tell chip from fast. GfxBase and IntuitionBase have their public fields.
+- Dec 22 2026 - Fixed: freeing a NULL pointer let the next allocation clear ExecBase's address at location 4. MaxLocMem was written to address 62 instead of ExecBase+62.
+- Dec 22 2026 - tests/: first tests for the Amiga layer (python3 -m unittest discover -s tests; MOROSA_SLOW_TESTS=1 runs SysInfo).
 - Dec 22 2026 - Zorro RAM boards (Settings > RAM) shown on every model; it was hidden on the A1200 while a value in it still stopped the machine starting. Red outline on a size no board has; the start error says where to fix it and lists the sizes.
 - Dec 22 2026 - An 8192K or smaller board with a 68030 or better is Zorro II (was made Zorro III, which has no such size).
 - Dec 22 2026 - Magic mouse: the Amiga pointer follows the desktop pointer, no capture; clicks go straight through. Default for new and old profiles; Game ports > Mouse picks Captured for games.

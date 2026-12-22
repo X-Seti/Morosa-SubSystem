@@ -1,4 +1,4 @@
-#this belongs in apps/core/graphics.py - Version: 1
+#this belongs in apps/core/graphics.py - Version: 2
 # X-Seti - November 17 2026 - Morosa - Morosa graphics.library.
 
 """
@@ -8,6 +8,7 @@ Morosa graphics.library - planar bitmaps, rastport drawing and colour tables in 
 ##Methods list -
 # Graphics
 # Graphics._bm
+# Graphics.fill_base
 # Graphics._get
 # Graphics._font
 # Graphics._line
@@ -25,12 +26,19 @@ Morosa graphics.library - planar bitmaps, rastport drawing and colour tables in 
 # Graphics.f_GetBitMapAttr
 # Graphics.f_GetRGB4
 # Graphics.f_InitBitMap
+# Graphics.f_DisownBlitter
+# Graphics.f_FindDisplayInfo
+# Graphics.f_GetDisplayInfoData
+# Graphics.f_GetVPModeID
 # Graphics.f_InitRastPort
 # Graphics.f_LoadRGB32
 # Graphics.f_LoadRGB4
+# Graphics.f_ModeNotAvailable
 # Graphics.f_Move
 # Graphics.f_ReadPixel
 # Graphics.f_RectFill
+# Graphics.f_NextDisplayInfo
+# Graphics.f_OwnBlitter
 # Graphics.f_SetAPen
 # Graphics.f_SetABPenDrMd
 # Graphics.f_SetBPen
@@ -39,6 +47,9 @@ Morosa graphics.library - planar bitmaps, rastport drawing and colour tables in 
 # Graphics.f_SetRGB4
 # Graphics.f_SetRast
 # Graphics.f_SetWriteMask
+# Graphics.f_VBeamPos
+# Graphics.f_WaitBOVP
+# Graphics.f_WaitBlit
 # Graphics.f_WaitTOF
 # Graphics.f_Text
 # Graphics.f_TextLength
@@ -67,6 +78,22 @@ class Graphics:
         self.palettes = {}
         self.fonts = {}
         self.glyphs = {}
+
+    def fill_base(self, base: int) -> None:  #vers 1
+        """GfxBase fields programs read: an AGA PAL display with its usual sizes."""
+        b = self.bus
+        b.w32(base + 42, 0xBFE001)                      # cia
+        b.w32(base + 46, 0xDFF000)                      # blitter (custom chips)
+        b.w16(base + 206, 0x0004)                       # DisplayFlags: PAL
+        b.w16(base + 212, 311)                          # MaxDisplayRow
+        b.w16(base + 214, 452)                          # MaxDisplayColumn
+        b.w16(base + 216, 256)                          # NormalDisplayRows
+        b.w16(base + 218, 640)                          # NormalDisplayColumns
+        b.w16(base + 220, 44)                           # NormalDPMX
+        b.w16(base + 222, 44)                           # NormalDPMY
+        b.w16(base + 232, 64)                           # MicrosPerLine
+        b.w8(base + 236, 0x0F)                          # ChipRevBits0: AGA (Alice, Lisa)
+        self.base = base
 
     # ---- helpers ----
     def _bm(self, bm: int):  #vers 1
@@ -351,6 +378,107 @@ class Graphics:
 
     def f_WaitTOF(self):  #vers 1
         pass
+
+    def f_WaitBlit(self):  #vers 1
+        """Blits finish at once here, so there is nothing to wait for."""
+
+    def f_OwnBlitter(self):  #vers 1
+        """The blitter is never busy here."""
+
+    def f_DisownBlitter(self):  #vers 1
+        pass
+
+    def f_WaitBOVP(self):  #vers 1
+        pass
+
+    def f_GetVPModeID(self):  #vers 1
+        """Display mode of a ViewPort: PAL, hires when wider than 320, laced when taller than 256."""
+        b = self.bus
+        vp = self.cpu.a[0]
+        w, h = b.r16(vp + 24), b.r16(vp + 26)
+        self.cpu.d[0] = 0x21000 | (0x8000 if w > 320 else 0) | (0x4 if h > 256 else 0)
+
+    # ---- display database ----
+    def f_FindDisplayInfo(self):  #vers 1
+        """Handle for a display mode; the mode ID itself (plus one, so it is never 0) is the handle."""
+        self.cpu.d[0] = (self.cpu.d[0] + 1) & 0xFFFFFFFF
+
+    def f_NextDisplayInfo(self):  #vers 1
+        """Walk the PAL low-res, hires and super-hires modes, laced and not."""
+        modes = [0x21000, 0x21004, 0x29000, 0x29004, 0x29020, 0x29024]
+        cur = self.cpu.d[0]
+        nxt = modes[0] if cur == 0xFFFFFFFF else next((m for m in modes if m > cur), 0xFFFFFFFF)
+        self.cpu.d[0] = nxt
+
+    def f_ModeNotAvailable(self):  #vers 1
+        self.cpu.d[0] = 0
+
+    def f_GetDisplayInfoData(self):  #vers 1
+        """Fill DisplayInfo, DimensionInfo, MonitorInfo or NameInfo for a mode; D0 = bytes written."""
+        cpu, b = self.cpu, self.bus
+        handle, buf, size, tag, mode = cpu.a[0], cpu.a[1], cpu.d[0], cpu.d[1], cpu.d[2]
+        if mode == 0xFFFFFFFF:
+            mode = (handle - 1) & 0xFFFFFFFF
+        hires, superhi, lace = mode & 0x8000, mode & 0x20, mode & 0x4
+        w = 1280 if superhi else 640 if hires else 320
+        h = 512 if lace else 256
+        out = bytearray(max(size, 0) if size < 0x10000 else 0x100)
+        def put16(o, v):
+            if o + 2 <= len(out):
+                out[o:o + 2] = (v & 0xFFFF).to_bytes(2, "big")
+        def put32(o, v):
+            if o + 4 <= len(out):
+                out[o:o + 4] = (v & 0xFFFFFFFF).to_bytes(4, "big")
+        put32(0, tag)
+        put32(4, mode)
+        put32(8, 0)
+        kind = tag & 0xFFFFF000
+        if kind == 0x80000000:                          # DTAG_DISP
+            length = 56
+            put16(16, 0)
+            put32(18, 0x1 | 0x40 | 0x100 | (0x200 if lace else 0))     # IS_LACE etc: draggable, genlock-ish defaults
+            put16(22, 44 if hires else 88)
+            put16(24, 22 if lace else 44)
+            put16(26, 35 if superhi else 70 if hires else 140)
+            put16(28, 8)
+            put16(30, 4096 * 4096 & 0xFFFF or 256)
+            put16(32, 140)
+            put16(34, 22)
+            if len(out) > 42:
+                out[40] = out[41] = out[42] = 8
+        elif kind == 0x80001000:                        # DTAG_DIMS
+            length = 88
+            put16(16, 8)
+            put16(18, 16)
+            put16(20, 1)
+            put16(22, 16368)
+            put16(24, 16384)
+            for o in (26, 34, 42, 50, 58):
+                put16(o, 0); put16(o + 2, 0); put16(o + 4, w - 1); put16(o + 6, h - 1)
+        elif kind == 0x80002000:                        # DTAG_MNTR
+            length = 96
+            put16(20, 129); put16(22, 44)
+            put16(24, 44); put16(26, 44)
+            put16(36, 312); put16(38, 227); put16(40, 25)
+            put16(42, 2)
+        elif kind == 0x80003000:                        # DTAG_NAME
+            length = 56
+            name = ("PAL:" + ("Super-High Res" if superhi else "High Res" if hires else "Low Res")
+                    + (" Laced" if lace else "")).encode()
+            out[16:16 + len(name) + 1] = name + b"\0"
+            out = out[:max(size, 0)] if size < len(out) else out
+        else:
+            cpu.d[0] = 0
+            return
+        length = min(length, size, len(out))
+        put32(12, length)
+        for i in range(length):
+            b.w8(buf + i, out[i] if i < len(out) else 0)
+        cpu.d[0] = length
+
+    def f_VBeamPos(self):  #vers 1
+        """Current beam line, from the virtual chipset."""
+        self.cpu.d[0] = self.m.chips._beam()[1]
 
     # ---- colours ----
     def _pal(self, vp: int) -> dict:  #vers 1
