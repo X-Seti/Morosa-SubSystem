@@ -1,4 +1,4 @@
-#this belongs in apps/hardware/cdimage.py - Version: 3
+#this belongs in apps/hardware/cdimage.py - Version: 4
 # X-Seti - November 18 2026 - Morosa - Morosa CD Image.
 
 """
@@ -14,6 +14,7 @@ Morosa CD Image - ISO (2048), IMG/BIN (2352) and CUE/BIN disc images read as 204
 # CDImage._add
 # CDImage._load_cue
 # CDImage._load_raw
+# _wave_data
 # is_cd_image
 
 import mmap
@@ -22,6 +23,19 @@ import re
 
 CD_EXT = (".iso", ".cue", ".bin")
 FRAME = 2352
+
+
+def _wave_data(m) -> int:  #vers 1
+    """Where a WAVE file's sample data starts (after the "data" chunk header); 0 when it isn't RIFF."""
+    if bytes(m[:4]) != b"RIFF" or bytes(m[8:12]) != b"WAVE":
+        return 0
+    o = 12
+    while o + 8 <= len(m):
+        size = int.from_bytes(m[o + 4:o + 8], "little")
+        if bytes(m[o:o + 4]) == b"data":
+            return o + 8
+        o += 8 + size + (size & 1)
+    return 44
 
 
 def is_cd_image(path: str) -> bool:  #vers 1
@@ -83,18 +97,19 @@ class CDImage:
             size, skip = FRAME, 16
         self._add(m, False, size, skip, 0, len(m))
 
-    def _load_cue(self, path: str) -> None:  #vers 1
+    def _load_cue(self, path: str) -> None:  #vers 2
         base = os.path.dirname(path)
-        cur, trk, lines = None, None, []
+        cur, trk, lines, hdr = None, None, [], 0
         for ln in open(path, "r", errors="replace"):
             t = ln.strip()
-            m = re.match(r'FILE\s+"?(.*?)"?\s+\w+\s*$', t, re.I)
+            m = re.match(r'FILE\s+"?(.*?)"?\s+(\w+)\s*$', t, re.I)
             if m:
                 cur = self._open(os.path.join(base, m.group(1)))
+                hdr = _wave_data(cur) if m.group(2).upper() == "WAVE" else 0
                 continue
             m = re.match(r"TRACK\s+(\d+)\s+(\S+)", t, re.I)
             if m:
-                trk = {"mode": m.group(2).upper(), "map": cur, "idx": None}
+                trk = {"mode": m.group(2).upper(), "map": cur, "idx": None, "hdr": hdr}
                 lines.append(trk)
                 continue
             m = re.match(r"INDEX\s+0?1\s+(\d+):(\d+):(\d+)", t, re.I)
@@ -106,9 +121,10 @@ class CDImage:
             audio = mode == "AUDIO"
             size = 2048 if mode.endswith("/2048") else FRAME
             skip = 0 if size == 2048 else (24 if mode.startswith("MODE2") else 16)
-            foff = (t["idx"] or 0) * size
+            foff = t["hdr"] + (t["idx"] or 0) * size     # a WAVE file's samples start after its header
             nxt = lines[i + 1] if i + 1 < len(lines) else None
-            end = nxt["idx"] * size if nxt and nxt["map"] is t["map"] and nxt["idx"] is not None else len(t["map"])
+            end = t["hdr"] + nxt["idx"] * size if nxt and nxt["map"] is t["map"] and nxt["idx"] is not None \
+                else len(t["map"])
             self._add(t["map"], audio, size, skip, foff, end)
 
     def track_at(self, lba: int):  #vers 1

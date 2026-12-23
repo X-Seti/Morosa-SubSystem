@@ -1,4 +1,4 @@
-#this belongs in apps/hardware/akiko_cd.py - Version: 2
+#this belongs in apps/hardware/akiko_cd.py - Version: 3
 # X-Seti - November 18 2026 - Morosa - Morosa Akiko CD.
 
 """
@@ -182,7 +182,7 @@ class AkikoCD:
         if self.active:
             self._command()
 
-    def _read_sector(self) -> None:  #vers 1
+    def _read_sector(self) -> None:  #vers 2
         if not (self.flags & F_ENABLE and self.pbx and self.flags & F_PBX and self.offset >= 0 and self.image):
             return
         slot = next(i for i in range(15, -1, -1) if self.pbx >> i & 1)
@@ -190,6 +190,7 @@ class AkikoCD:
         if raw is None:
             return
         buf = bytearray(raw)
+        buf[2] = 0                                   # the ROM rejects the sector if this sync byte is FF
         buf[3] = self.counter & 31
         base = self.adata + slot * 4096
         for i, v in enumerate(buf):

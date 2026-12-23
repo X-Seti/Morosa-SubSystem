@@ -81,7 +81,9 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
 - NCR 53C710 datasheet for SCRIPTS engine; WD33C93 timing is unchecked.
 - Buster, Amber, Fat Gary timeouts, Gayle PCMCIA.
 - CD32/CDTV: CD audio, subcode untested; CDTV logo letters look doubled. Real discs: CDTV Turrican II reaches its intro (Dec 23);
-  Turrican2_AGA_CD32.iso (a home-made disc, AmigaGame.exe) stays black on CD32 - look at it.
+  CD32 boots real discs again (Dec 23: Syndicate, Chaos Engine, Now That's What I Call Games). Chaos Engine's title
+  menu shows broken graphics over the right side (maybe caught mid-fade, check). Turrican2_AGA_CD32.iso (home-made,
+  AmigaGame.exe) runs to a black screen. Index 00 pregaps in multi-file cues aren't counted (audio track LBAs).
 - IPF floppies (SPS / CAPS preservation images, keep the copy protection): need SPS's capsimg library, as Amiberry
   and WinUAE use. Test set: EXODos vault Games-Vault/Amiga 500 - 2000/Amiga (ipf).
 - AGA sprite widths, BPLCON4 sprite banks.
