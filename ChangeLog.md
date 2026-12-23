@@ -1,5 +1,7 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - Disk swapping in a running machine: Dolphin's Amiga menu on a disk has Insert in the running Amiga (DF0: / DF1:), Swap to the next disk and Eject DF0:; morosa-run --insert, --swap (--prev), --eject, --disks (--unit N). A booted machine listens on $XDG_RUNTIME_DIR/morosa/machine-PID.sock (apps/methods/disk_control.py); the game window shows each change. A disk change takes the old disk out for half a second, as on a real drive. --insert with no machine running boots the disk.
+- Dec 23 2026 - Fixed: .adz (gzipped) disks are unpacked when they go in a drive; they stay write-protected.
 - Dec 23 2026 - morosa-run --install and --uninstall refresh the KDE menu cache and close Dolphin (politely first, then forced), so the Amiga menu shows the next time Dolphin opens.
 - Dec 23 2026 - Fixed: the Amiga right-click menu did not show on .adf files. The desktop calls them application/x-amiga-disk-image; the menu and Open with now match that name (and the older application/x-amiga-disk-format), and --install refreshes the KDE menu cache.
 - Dec 23 2026 - Dolphin's Amiga submenu for disks: Launch, Launch with..., Unpack here, Install to the Amiga hard drive (copies the files to SYS:Games/<disk>), Set machine for disks. Boot disks with their own loader (most game floppies) say plainly that there are no files to unpack or install.

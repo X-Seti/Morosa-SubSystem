@@ -14,6 +14,9 @@ Its windows open as Linux windows. A program that opens its own screen gets one 
 (F11 or Alt+Enter for full screen). Text goes to the terminal, or to a console window when there is none.
 
 `morosa-run Game.adf` boots a disk in the full machine on one of your saved profiles.
+While it runs, `morosa-run --swap` puts the next disk of the set in DF0: (`--prev` the one before),
+`--insert Other.adf` and `--eject` change the disk, `--disks` shows the drives (`--unit 1` for DF1:).
+Dolphin's Amiga menu on a disk has the same entries.
 
 `morosa-run --install` makes Amiga programs open with Morosa from the file manager and adds Dolphin's right-click
 Amiga submenu for programs and disks (no sudo needed);

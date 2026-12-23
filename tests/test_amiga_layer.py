@@ -577,5 +577,65 @@ class SysInfoRuns(unittest.TestCase):
         self.assertEqual(len(d.screen_views), 1)
 
 
+class DiskSwap(unittest.TestCase):
+    """The disk control socket: insert, swap, eject on a stand-in machine with four drives."""
+
+    def test_commands(self):
+        os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+        from PyQt6.QtCore import QCoreApplication
+        from apps.methods import disk_control as dc
+        from apps.hardware.floppy import Floppy
+        app = QCoreApplication.instance() or QCoreApplication([])
+        tmp = tempfile.mkdtemp()
+        os.environ["XDG_RUNTIME_DIR"] = tmp
+        disks = []
+        for n in (1, 2):
+            p = os.path.join(tmp, f"Game_Disk{n}.adf")
+            with open(p, "wb") as f:
+                f.write(bytes([n]) * 901120)
+            disks.append(p)
+
+        class M:
+            drives = [Floppy() for _ in range(4)]
+
+            def insert_disk(self, data, unit=0, protected=True, path=""):
+                self.drives[unit].insert(data, protected)
+                self.drives[unit].path = path
+        m = M()
+        m.insert_disk(dc.read_disk(disks[0]), 0, True, disks[0])
+        notes = []
+        server = dc.DiskServer(m, disks, [False] * 4, "Game", notes.append)
+        replies = []
+
+        def ask(cmd):
+            t = threading.Thread(target=lambda: replies.append(dc.send(cmd, server.path)))
+            t.start()
+            end = time.monotonic() + 3
+            while t.is_alive() and time.monotonic() < end:
+                app.processEvents()
+                time.sleep(0.01)
+            end = time.monotonic() + 0.7                       # let a delayed insert happen
+            while time.monotonic() < end:
+                app.processEvents()
+                time.sleep(0.01)
+            return replies[-1]
+        try:
+            self.assertEqual(dc.machines(), [server.path])
+            self.assertEqual(ask({"cmd": "swap"})["note"], "DF0: Game_Disk2.adf")
+            self.assertEqual(m.drives[0].image[0], 2)
+            self.assertEqual(ask({"cmd": "swap"})["note"], "DF0: Game_Disk1.adf")
+            self.assertEqual(ask({"cmd": "eject"})["note"], "DF0: ejected")
+            self.assertIsNone(m.drives[0].image)
+            ask({"cmd": "insert", "path": disks[1], "unit": 1})
+            self.assertEqual(m.drives[1].image[0], 2)
+            st = ask({"cmd": "status"})
+            self.assertEqual(st["drives"][:2], ["", disks[1]])
+            self.assertFalse(ask({"cmd": "eject", "unit": 7})["ok"])
+            self.assertEqual(len(notes), 4)
+        finally:
+            server.close()
+        self.assertEqual(dc.machines(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

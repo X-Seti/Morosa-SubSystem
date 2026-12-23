@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#this belongs in root /morosa-run - Version: 3
+#this belongs in root /morosa-run - Version: 4
 # X-Seti - December 22 2026 - Morosa - Run one Amiga program on the Linux desktop.
 
 """
@@ -18,6 +18,11 @@ a tool like SysInfo) gets one resizable window, with F11 or Alt+Enter for full s
   morosa-run --extract DISK.adf         copy the disk's files into a folder next to it
   morosa-run --install-disk DISK.adf    copy them onto Morosa's Amiga hard drive (AmiSys, drawer Games)
   morosa-run --terminal PROGRAM         run it in a terminal window, to see its text
+  morosa-run --insert DISK.adf          put the disk in DF0: of the running machine (boots it when none runs)
+  morosa-run --swap                     the next disk of the swapper in DF0: (--prev for the one before)
+  morosa-run --eject                    take the disk out of DF0:
+  morosa-run --disks                    show the drives and the swapper of the running machine
+                                        (--unit N works on DFN: instead of DF0:)
 
 Text the program prints goes to the terminal when there is one, otherwise to a console window.
 PROGDIR: is the program's folder, and the current folder is where morosa-run was started.
@@ -29,6 +34,7 @@ PROGDIR: is the program's folder, and the current folder is where morosa-run was
 # Console.add
 # error_box
 # choose_profile
+# disk_command
 # extract_disk
 # install_disk
 # in_terminal
@@ -48,9 +54,10 @@ sys.path.insert(0, ROOT)
 from apps.methods import amiga_filetype as ft
 
 
-def parse(argv: list) -> dict:  #vers 3
+def parse(argv: list) -> dict:  #vers 4
     """Options before the program name; everything after it goes to the program."""
-    opts = {"cpu": 68020, "action": "run", "program": "", "args": [], "fps": False, "profile": "", "choose": False}
+    opts = {"cpu": 68020, "action": "run", "program": "", "args": [], "fps": False, "profile": "", "choose": False,
+            "unit": 0, "step": 1}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -63,7 +70,14 @@ def parse(argv: list) -> dict:  #vers 3
             opts["profile"] = argv[i]
         elif a == "--choose-profile":
             opts["choose"] = True
-        elif a in ("--extract", "--set-disk-profile", "--terminal", "--install-disk"):
+        elif a in ("--swap", "--eject", "--disks"):
+            opts["action"] = a[2:]
+        elif a == "--prev":
+            opts["step"] = -1
+        elif a == "--unit" and i + 1 < len(argv):
+            i += 1
+            opts["unit"] = int(argv[i])
+        elif a in ("--extract", "--set-disk-profile", "--terminal", "--install-disk", "--insert"):
             opts["action"] = a[2:]
         elif a in ("--install", "--uninstall", "--binfmt"):
             opts["action"] = a[2:]
@@ -202,7 +216,40 @@ def in_terminal(exe: str, opts: dict) -> int:  #vers 1
     return 2
 
 
-def main(argv: list) -> int:  #vers 4
+def disk_command(opts: dict, exe: str, tty: bool) -> int:  #vers 1
+    """--insert / --swap / --eject / --disks: talk to the running machine."""
+    from apps.methods import disk_control
+    action, unit = opts["action"], opts["unit"]
+    if action == "insert":
+        if not opts["program"]:
+            raise SystemExit("morosa-run: --insert needs a disk file")
+        if not disk_control.machines():                   # nothing running: boot the disk instead
+            from apps.methods import disk_boot
+            return disk_boot.boot(os.path.abspath(opts["program"]), opts["profile"], opts["fps"])
+        reply = disk_control.send({"cmd": "insert", "path": os.path.abspath(opts["program"]), "unit": unit})
+    elif action == "swap":
+        reply = disk_control.send({"cmd": "swap", "unit": unit, "step": opts["step"]})
+    elif action == "eject":
+        reply = disk_control.send({"cmd": "eject", "unit": unit})
+    else:
+        reply = disk_control.send({"cmd": "status"})
+        if reply.get("ok"):
+            print(reply.get("title", "Amiga"))
+            for n, d in enumerate(reply.get("drives", [])):
+                print(f"  DF{n}: {os.path.basename(d) if d else '(empty)'}")
+            if reply.get("swapper"):
+                print("  Swapper: " + ", ".join(os.path.basename(p) for p in reply["swapper"]))
+            return 0
+    if not reply.get("ok"):
+        print("morosa-run: " + reply.get("error", "it didn't work"), file=sys.stderr)
+        if not tty:
+            error_box("Morosa", reply.get("error", "It didn't work."))
+        return 1
+    print(reply.get("note", "Done."))
+    return 0
+
+
+def main(argv: list) -> int:  #vers 5
     opts = parse(argv)
     exe = os.path.realpath(__file__)
     tty = sys.stdout.isatty()
@@ -228,6 +275,8 @@ def main(argv: list) -> int:  #vers 4
         return extract_disk(opts["program"], tty)
     if opts["action"] == "install-disk":
         return install_disk(opts["program"], tty)
+    if opts["action"] in ("insert", "swap", "eject", "disks"):
+        return disk_command(opts, exe, tty)
     if opts["action"] == "terminal":
         return in_terminal(exe, opts)
     if opts["program"].lower().endswith(DISK_ENDINGS):    # a disk: boot it in the full machine

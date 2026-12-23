@@ -1,4 +1,4 @@
-#this belongs in apps/methods/amiga_filetype.py - Version: 5
+#this belongs in apps/methods/amiga_filetype.py - Version: 6
 # X-Seti - December 22 2026 - Morosa - Amiga program file type for the Linux desktop.
 
 """
@@ -79,7 +79,7 @@ MENU_DISK = """[Desktop Entry]
 Type=Service
 X-KDE-ServiceTypes=KonqPopupMenu/Plugin
 MimeType=application/x-amiga-disk-image;application/x-amiga-disk-format;
-Actions=launch;launchwith;unpack;install;setmachine;
+Actions=launch;launchwith;_SEPARATOR_;insert;insert1;swap;eject;_SEPARATOR_;unpack;install;_SEPARATOR_;setmachine;
 X-KDE-Submenu=Amiga
 X-KDE-Priority=TopLevel
 Icon={icon}
@@ -93,6 +93,26 @@ Exec={exe} %f
 Name=Launch with...
 Icon=computer
 Exec={exe} --choose-profile %f
+
+[Desktop Action insert]
+Name=Insert in the running Amiga (DF0:)
+Icon=media-floppy
+Exec={exe} --insert %f
+
+[Desktop Action insert1]
+Name=Insert in the running Amiga (DF1:)
+Icon=media-floppy
+Exec={exe} --unit 1 --insert %f
+
+[Desktop Action swap]
+Name=Swap to the next disk
+Icon=view-refresh
+Exec={exe} --swap
+
+[Desktop Action eject]
+Name=Eject DF0:
+Icon=media-eject
+Exec={exe} --eject
 
 [Desktop Action unpack]
 Name=Unpack here

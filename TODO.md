@@ -46,9 +46,9 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    Each shows on / off and what's using it.
    Controllers: lists USB and Bluetooth pads, which Amiga port each is on, and lets you swap or remap them.
    Show FPS switch: turns the F12 frame counter on in every Morosa window (same flag as morosa-run --fps).
-   Disk swapping in a running machine: Dolphin's Amiga submenu on an .adf gets Insert into DF0 / DF1, Eject,
-   Next disk while a Morosa machine runs; the widget shows the drives with the same buttons. Both talk to the
-   machine through a small control socket ($XDG_RUNTIME_DIR/morosa/<pid>.sock): insert, eject, swap, status.
+   Disk swapping in a running machine: DONE Dec 23 for Dolphin and morosa-run (apps/methods/disk_control.py,
+   socket $XDG_RUNTIME_DIR/morosa/machine-PID.sock: insert, eject, swap, status). Still to do: the widget's
+   drive list with the same buttons (it uses disk_control.send / machines), and a keyboard shortcut in the game window.
 5. Programs and games that open their own screen: done for intuition screens (apps/gui/screen_view.py,
    F11 / Alt+Enter full screen). Next: programs that take over the hardware (games) through the full chipset.
    Hardware takeover plan (Dec 23, from Turrican 2 AGA's AmigaDOS version: Forbid, LoadView(NULL), then chips):

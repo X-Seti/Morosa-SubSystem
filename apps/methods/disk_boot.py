@@ -1,4 +1,4 @@
-#this belongs in apps/methods/disk_boot.py - Version: 1
+#this belongs in apps/methods/disk_boot.py - Version: 2
 # X-Seti - December 23 2026 - Morosa - Boot an ADF in the full machine from the desktop.
 
 """
@@ -63,7 +63,7 @@ def set_disk_profile(name: str) -> None:  #vers 1
     config.CONFIG.write_text(json.dumps(d, indent=1), encoding="utf-8")
 
 
-def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 1
+def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 2
     """Boot the disk in a machine window; returns when the window is closed."""
     import sys
     from PyQt6.QtWidgets import QApplication, QMessageBox
@@ -99,6 +99,17 @@ def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 1
     w.setWindowTitle(f"{title} - Morosa {p['preset']} ({name})")
     w.show()
     w.start()
+    # Disk changes from outside (Dolphin's Amiga menu, morosa-run --swap, the widget)
+    from apps.methods.disk_control import DiskServer
+    import time
+
+    def note(text):
+        w.note, w.note_until = text, time.monotonic() + 3
+    try:
+        server = DiskServer(m, disks, p["df_write"], title, note, w)
+        app.aboutToQuit.connect(server.close)
+    except OSError as e:
+        print(f"morosa-run: disk swapping from outside is off ({e})", file=sys.stderr)
     print(f"Booting {os.path.basename(disks[0])} on '{name}' ({p['preset']}); {len(disks)} disk(s) in the swapper.",
           file=sys.stderr)
     return app.exec()

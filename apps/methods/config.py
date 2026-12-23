@@ -253,8 +253,8 @@ def build_machine(profile: dict):  #vers 25
         m.boot()
     for unit, path in enumerate(p["df"]):
         if path:
-            with open(path, "rb") as f:
-                m.insert_disk(f.read(), unit, not p["df_write"][unit], path)
+            from apps.methods.disk_control import read_disk     # .adz disks are unpacked; they stay read-only
+            m.insert_disk(read_disk(path), unit, not p["df_write"][unit] or path.lower().endswith(".adz"), path)
     if p["xfer"]:
         if not os.path.isdir(p["xfer"]):
             raise ValueError("Transfer folder not found: " + p["xfer"])
