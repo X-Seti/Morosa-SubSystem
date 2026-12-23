@@ -1,4 +1,4 @@
-#this belongs in apps/methods/disk_boot.py - Version: 5
+#this belongs in apps/methods/disk_boot.py - Version: 6
 # X-Seti - December 23 2026 - Morosa - Boot an ADF in the full machine from the desktop.
 
 """
@@ -120,7 +120,7 @@ def _first_disk(folder: str) -> str:
     return found[0]
 
 
-def boot(path: str, profile_name: str = "", fps: bool = False, machine: str = "") -> int:  #vers 6
+def boot(path: str, profile_name: str = "", fps: bool = False, machine: str = "") -> int:  #vers 7
     """Boot a floppy (with its set in the swapper), a CD32 / CDTV disc, or an archive holding either,
     in a machine window; returns when the window is closed."""
     import sys
@@ -128,7 +128,8 @@ def boot(path: str, profile_name: str = "", fps: bool = False, machine: str = ""
     from apps.methods import config, cd_boot
     app = QApplication.instance() or QApplication(sys.argv[:1])
     shown = os.path.basename(path)
-    path = os.path.abspath(path)
+    path = original = os.path.abspath(path)
+    rule = {"fast": "auto", "from": []}
     try:
         cd = ""
         if path.lower().endswith(cd_boot.ARCHIVE_ENDINGS):
@@ -142,7 +143,10 @@ def boot(path: str, profile_name: str = "", fps: bool = False, machine: str = ""
         elif cd_boot.is_disc(path):
             cd = cd_boot.disc_image(path)
         if cd:
-            name, prof = cd_boot.pick_cd_profile(machine or cd_boot.kind_for(shown), profile_name)
+            from apps.methods import disc_rules
+            rule = disc_rules.lookup(original)          # settings for this title / folder
+            kind = machine or rule["machine"] or cd_boot.kind_for(original)
+            name, prof = cd_boot.pick_cd_profile(kind, profile_name or rule["profile"])
         else:
             name, prof = pick_profile(profile_name)
     except ValueError as e:
@@ -155,11 +159,18 @@ def boot(path: str, profile_name: str = "", fps: bool = False, machine: str = ""
         disks = []
         if p["preset"] == "CD32" and p.get("port1") == "joy":
             p["port1"] = "cd32"                            # a CD32 has its pad in port 2
-        if p["preset"] == "CD32" and p.get("cart") not in ("SX-1", "SX-32", "TF328/TF330/TF360") \
-                and cd_boot.needs_fast(cd):                # a floppy game put on CD: give it an SX-32 with Fast RAM
+        if rule["from"]:
+            print("morosa-run: settings from " + ", ".join(rule["from"]), file=sys.stderr)
+        fast = rule.get("fast", "auto")
+        if fast == "off":
+            p.update({"fast_mb": 0, "cart": "None" if p.get("cart") in ("SX-1", "SX-32") else p.get("cart")})
+        elif p["preset"] == "CD32" and p.get("cart") not in ("SX-1", "SX-32", "TF328/TF330/TF360") \
+                and (fast == "on" or cd_boot.needs_fast(cd)):   # floppy games put on CD need Fast RAM
             p.update({"cart": "SX-32", "fast_mb": max(8, p.get("fast_mb", 0))})
-            print("morosa-run: this disc holds floppy games, so the CD32 gets an SX-32 with 8 MB Fast RAM",
-                  file=sys.stderr)
+            print("morosa-run: the CD32 gets an SX-32 with 8 MB Fast RAM" +
+                  ("" if fast == "on" else " (this disc holds floppy games)"), file=sys.stderr)
+        elif fast == "on" and p["preset"] != "CD32":
+            p["fast_mb"] = max(8, p.get("fast_mb", 0))
         p["hd"] = [cd] + [""] * (len(p["hd"]) - 1)        # the CD32 / CDTV drive
         p["df"] = [""] * 4
     else:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#this belongs in root /morosa-run - Version: 6
+#this belongs in root /morosa-run - Version: 7
 # X-Seti - December 22 2026 - Morosa - Run one Amiga program on the Linux desktop.
 
 """
@@ -17,6 +17,8 @@ a tool like SysInfo) gets one resizable window, with F11 or Alt+Enter for full s
   morosa-run --fill-from-vault FOLDER [--vault DIR]...  [--dry-run]
                                         copy empty or missing disks of the folder's disk sets from your
                                         games vault (the --vault folders are remembered for next time)
+  morosa-run --disc-settings GAME.iso   machine (CD32 / CDTV), profile and Fast RAM for this game
+  morosa-run --folder-settings FOLDER   the same for every disc in a folder (kept in FOLDER/.morosa.json)
   morosa-run --cd32 | --cdtv GAME.iso   boot the disc on that machine whatever its name says
   morosa-run GAME.7z / .zip / .rar      unpack once (to ~/.cache/morosa/discs) and boot the disc or disks in it
   morosa-run --profile NAME DISK.adf    boot it on that machine profile; --choose-profile asks
@@ -97,6 +99,9 @@ def parse(argv: list) -> dict:  #vers 5
             opts["vault"].append(argv[i])
         elif a == "--dry-run":
             opts["dry_run"] = True
+        elif a in ("--disc-settings", "--folder-settings") and i + 1 < len(argv):
+            i += 1
+            opts["action"], opts["program"] = a[2:], argv[i]
         elif a in ("--cd32", "--cdtv"):
             opts["machine"] = a[2:].upper()
         elif a == "--prev":
@@ -367,6 +372,12 @@ def main(argv: list) -> int:  #vers 5
         return install_disk(opts["program"], tty)
     if opts["action"] in ("insert", "swap", "eject", "disks", "pause", "reset", "close", "show-fps", "status-json"):
         return disk_command(opts, exe, tty)
+    if opts["action"] in ("disc-settings", "folder-settings"):
+        from apps.gui import disc_settings
+        said = disc_settings.ask(opts["program"], opts["action"] == "folder-settings")
+        if said:
+            print(said)
+        return 0
     if opts["action"] == "fill":
         return fill_from_vault(opts)
     if opts["action"] == "terminal":

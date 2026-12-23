@@ -663,5 +663,23 @@ class VaultFill(unittest.TestCase):
         self.assertEqual(vault_fill.fill(here, [vault]), ["Every disk set in this folder is complete."])
 
 
+class DiscRules(unittest.TestCase):
+    def test_folder_and_title(self):
+        from apps.methods import disc_rules as r
+        top = tempfile.mkdtemp()
+        sub = os.path.join(top, "CDTV", "More")
+        os.makedirs(sub)
+        game = os.path.join(sub, "Top Gear 2 (1994)(Gremlin)[!].7z")
+        self.assertEqual(r.title_of(game), "top gear 2")
+        r.save(os.path.join(top, "CDTV"), {"machine": "CDTV", "fast": "on"})
+        r.save(sub, {"fast": "off"}, "top gear 2")
+        got = r.lookup(game)
+        self.assertEqual((got["machine"], got["fast"]), ("CDTV", "off"))          # title beats folder
+        other = r.lookup(os.path.join(sub, "Other.iso"))
+        self.assertEqual((other["machine"], other["fast"]), ("CDTV", "on"))
+        r.save(sub, {}, "top gear 2")                                              # back to automatic
+        self.assertFalse(os.path.exists(os.path.join(sub, r.META)))
+
+
 if __name__ == "__main__":
     unittest.main()

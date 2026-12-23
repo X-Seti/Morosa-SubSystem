@@ -1,4 +1,4 @@
-#this belongs in apps/methods/amiga_filetype.py - Version: 8
+#this belongs in apps/methods/amiga_filetype.py - Version: 9
 # X-Seti - December 22 2026 - Morosa - Amiga program file type for the Linux desktop.
 
 """
@@ -161,7 +161,7 @@ MENU_DISC = """[Desktop Entry]
 Type=Service
 X-KDE-ServiceTypes=KonqPopupMenu/Plugin
 MimeType=application/x-cd-image;application/x-cue;application/x-raw-disk-image;application/x-iso9660-image;application/x-7z-compressed;application/zip;application/vnd.rar;application/x-rar;
-Actions=launch;cd32;cdtv;
+Actions=launch;cd32;cdtv;_SEPARATOR_;gamesettings;foldersettings;
 X-KDE-Submenu=Amiga
 X-KDE-Priority=TopLevel
 Icon={icon}
@@ -180,6 +180,16 @@ Exec={exe} --cd32 %f
 Name=Launch on a CDTV
 Icon=media-optical
 Exec={exe} --cdtv %f
+
+[Desktop Action gamesettings]
+Name=Settings for this game...
+Icon=configure
+Exec={exe} --disc-settings %f
+
+[Desktop Action foldersettings]
+Name=Settings for this folder...
+Icon=folder-tar
+Exec={exe} --folder-settings %f
 """
 
 MENU_FILES = {"morosa-amiga-disk.desktop": MENU_DISK, "morosa-amiga-program.desktop": MENU_PROGRAM,

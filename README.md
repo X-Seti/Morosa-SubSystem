@@ -23,6 +23,10 @@ The **Morosa Amiga** Plasma widget (installed by `morosa-run --install`; right-c
 Add Widgets) shows each running machine: pause, reset, close, the FPS counter, chip and fast memory, and the
 drives with previous / next disk, eject and insert. With nothing running it offers to launch a disk.
 
+CD32 and CDTV discs (`.iso`, `.cue`, `.ccd`, or packed in `.7z` / `.zip` / `.rar`) launch the same way.
+To fix what a game or a whole folder boots on (machine, profile, Fast RAM), use **Settings for this game...**
+or **Settings for this folder...** in Dolphin's Amiga menu; they are kept in the folder (`.morosa.json`).
+
 `morosa-run --install` makes Amiga programs open with Morosa from the file manager and adds Dolphin's right-click
 Amiga submenu for programs and disks (no sudo needed);
 `morosa-run --uninstall` removes it. `morosa-run --binfmt` shows how to run them straight from a terminal.
