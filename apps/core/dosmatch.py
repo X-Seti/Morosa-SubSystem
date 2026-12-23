@@ -1,4 +1,4 @@
-#this belongs in apps/core/dosmatch.py - Version: 1
+#this belongs in apps/core/dosmatch.py - Version: 2
 # X-Seti - November 17 2026 - Morosa - Morosa dos.library Patterns and Commands.
 
 """
@@ -21,6 +21,9 @@ Morosa dos.library patterns and commands - MatchFirst walk, pattern matching, vo
 # DosMatch.f_MatchFirst
 # DosMatch.f_MatchNext
 # DosMatch.f_MatchPattern
+# DosMatch.f_MatchPatternNoCase
+# DosMatch._match
+# DosMatch._untoken
 # DosMatch.f_NameFromLock
 # DosMatch.f_ParsePattern
 # DosMatch.f_RunCommand
@@ -40,6 +43,7 @@ from apps.methods.shell import pattern_regex
 WILD = set("#?()|~[]%'")
 APF_ITSWILD, APF_DODIR, APF_DIDDIR = 2, 4, 8
 TRUE = 0xFFFFFFFF
+TOKENS = {0x80: "#?", 0x81: "?", 0x82: "(", 0x83: "|", 0x84: ")"}   # dos/dosasl.h P_ANY ...
 
 
 class DosMatch:
@@ -172,12 +176,24 @@ class DosMatch:
 
     f_ParsePatternNoCase = f_ParsePattern
 
-    def f_MatchPattern(self):  #vers 1
-        cpu = self.cpu
-        rx = pattern_regex(self._cstr(cpu.d[1]))
-        cpu.d[0] = TRUE if rx.fullmatch(self._cstr(cpu.d[2])) else 0
+    @staticmethod
+    def _untoken(pat: str) -> str:  #vers 1
+        """Programs may hand-build parsed patterns with dos tokens (0x80 = #?, 0x81 = ?, 0x82-0x84 = ( | ));
+        turn them back into pattern text."""
+        return "".join(TOKENS.get(ord(ch), ch) if ord(ch) >= 0x80 else ch for ch in pat)
 
-    f_MatchPatternNoCase = f_MatchPattern
+    def _match(self, nocase: bool) -> None:  #vers 1
+        cpu = self.cpu
+        pat, text = self._untoken(self._cstr(cpu.d[1])), self._cstr(cpu.d[2])
+        rx = pattern_regex(pat)
+        flags = re.DOTALL | (re.IGNORECASE if nocase else 0)
+        cpu.d[0] = TRUE if re.compile(rx.pattern, rx.flags | flags).fullmatch(text) else 0
+
+    def f_MatchPattern(self):  #vers 2
+        self._match(False)
+
+    def f_MatchPatternNoCase(self):  #vers 1
+        self._match(True)
 
     def f_FindArg(self):  #vers 1
         cpu = self.cpu

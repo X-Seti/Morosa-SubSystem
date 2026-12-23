@@ -26,6 +26,8 @@ full screen. Mouse and keys go to the Amiga window under the pointer, in that wi
 # ScreenView.title_text
 # ScreenView.toggle_full_screen
 
+import time
+
 from PyQt6.QtCore import QRect, Qt, QTimer
 from PyQt6.QtGui import QColor, QImage, QPainter
 from PyQt6.QtWidgets import QWidget
@@ -190,10 +192,11 @@ class ScreenView(QWidget):
         self._force_close()
         ev.accept()
 
-    def _force_close(self) -> None:  #vers 1
+    def _force_close(self) -> None:  #vers 2
         """Stop the program if it hasn't quit, and close this window."""
         m = self.display.machine
         if m is not None and self.scr in m.owners["intuition"].screens:
             m.abort = True
+            m.stop_at = time.time() + 2                    # morosa-run gives up waiting after this
         self.closing = True
         self.close()

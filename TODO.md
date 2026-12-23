@@ -19,7 +19,10 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
      OctaMED), Roms (check the full machine with the rebuilt C core), WB-Archive (Workbench disks).
    - Still missing: layers.library, BOOPSI / classes, requesters, menus, gels and sprites, custom Views
      (LoadView), algorithmic font styles, dos notify / ExAll and more (see the missing-call list in tests).
-   - xSysInfo runs (Dec 23). Identify tools: need identify.library installed in LIBS:.
+   - xSysInfo runs (Dec 23).
+   - C: commands from Workbench mostly run. Still wrong: LhA (SAS/C start-up; its data at a4+0x4E4 is cleared
+     before the closing StackSwap, ends on a bad stack), Protect bits and file notes aren't stored on Linux files
+     (use xattrs), Info shows made-up sizes, Version with no arguments (needs version.library / Workbench version). Identify tools: need identify.library installed in LIBS:.
    - morosa-run on an ADF: open the disk and run its program, title shows the ADF name (MOROSA_DISK for now).
 2. Dolphin and Plasma - Amiga folders look like Amiga drawers:
    - Hide .info files: write a .hidden file in Amiga folders (Dolphin honours it; Ctrl+H shows them).

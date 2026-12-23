@@ -1,5 +1,10 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - Real AmigaOS C: commands run (tested from a Workbench install): Avail, Version, Date, Eval, Type, Search, Sort, MakeDir, Copy, Rename, Join, Delete, Filenote, Dir (in colour), List, Info, Status, CPU, Assign.
+- Dec 23 2026 - morosa-run: the program's current directory is where morosa-run was started (was SYS:). Amiga CSI codes become terminal escape codes; the console window strips them.
+- Dec 23 2026 - Ctrl+C: "Stopping..." then morosa-run ends within 2 seconds even if the program doesn't; a second Ctrl+C quits at once. [X] the same.
+- Dec 23 2026 - dos: ReadArgs reads a program's own RDArgs buffer and otherwise the command line (Copy); MatchPattern understands tokenised patterns and #? crosses line ends (Search); MatchPatternNoCase.
+- Dec 23 2026 - exec RawDoFmt: a precision dot with no digits (%12.s) means no limit (Dir).
 - Dec 23 2026 - xSysInfo 0.12 runs on the Amiga layer (OS 3.2, A1200, Alice / Lisa, chip and fast RAM shown).
 - Dec 23 2026 - exec: semaphores (Find / Add / Rem, shared, lists; nest count and owner kept), ROM modules (ResModules, FindResident), InitStruct, MakeFunctions, MakeLibrary, InitResident, Add / Rem Library and Device, AllocAbs, StackSwap, Cause, SetSR, SetTaskPri, SetExcept, Alloc / FreeTrap, memory handlers, Alert, ColdReboot and more.
 - Dec 23 2026 - expansion.library (apps/core/expansion.py): board list for FindConfigDev, ConfigDev calls; empty until boards are added.

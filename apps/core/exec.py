@@ -981,7 +981,7 @@ class Exec(Devices):
             data = self.last_a3
         cpu.d[0] = args
 
-    def format(self, fmt: int, args: int):  #vers 1
+    def format(self, fmt: int, args: int):  #vers 2
         """RawDoFmt formatting: (bytes including the final NUL, end of args)."""
         out = bytearray()
         i = 0
@@ -1012,7 +1012,7 @@ class Exec(Devices):
                 spec += c
                 if c in "dDuUxXsScCb%":
                     break
-            m = re.match(r"(-?)(0?)(\d*)(?:\.(\d+))?(l?)([dDuUxXsScCb%])$", spec)
+            m = re.match(r"(-?)(0?)(\d*)(?:\.(\d*))?(l?)([dDuUxXsScCb%])$", spec)   # "%12.s": a dot alone = no limit
             if not m:
                 out.extend(spec.encode())
                 continue

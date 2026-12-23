@@ -374,6 +374,37 @@ class ExecCalls(unittest.TestCase):
         self.assertEqual(b.r32(m.base + 300) != 0, True)
 
 
+class DosBits(unittest.TestCase):
+    def test_tokenised_pattern(self):
+        m = _machine()
+        c, ex = m.cpu, m.exec
+        pat, txt = ex.alloc(16), ex.alloc(32)
+        m.bus.ram[pat:pat + 8] = b"\x80HELLO\x80\0"
+        ex.put_cstr(txt, "\nHELLO WORLD\n")
+        c.d[1], c.d[2] = pat, txt
+        m.dos.f_MatchPatternNoCase()
+        self.assertEqual(c.d[0], 0xFFFFFFFF)
+
+    def test_format_bare_precision(self):
+        m = _machine()
+        ex = m.exec
+        fmt, args, s = ex.alloc(16), ex.alloc(8), ex.alloc(8)
+        ex.put_cstr(fmt, "[%6.s|%4.lu]")
+        ex.put_cstr(s, "ab")
+        m.bus.w32(args, s)
+        m.bus.w32(args + 4, 7)
+        out, _ = ex.format(fmt, args)
+        self.assertEqual(bytes(out).rstrip(b"\0"), b"[    ab|   7]")
+
+    def test_current_dir(self):
+        m = _machine()
+        d = tempfile.mkdtemp()
+        m.dos.shell.vols["here"] = d
+        m.dos.set_current("here:")
+        self.assertEqual(m.dos.host("x.txt"), os.path.join(d, "x.txt"))
+        self.assertEqual(m.bus.r32(m.process + 152), m.dos.cur)
+
+
 class RomFonts(unittest.TestCase):
     def test_find_topaz_in_rom(self):
         import struct

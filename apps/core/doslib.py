@@ -21,6 +21,7 @@ Morosa dos.library - files, locks, streams, ReadArgs and segment loading mapped 
 # Dos.f_Close
 # Dos.f_CreateDir
 # Dos.f_CurrentDir
+# Dos.set_current
 # Dos.f_DateStamp
 # Dos.f_Delay
 # Dos.f_DeleteFile
@@ -147,6 +148,13 @@ class Dos(DosList, DosMatch, DosVars):
         a = self.ex.alloc(20)
         self.locks[a >> 2] = path
         return a >> 2
+
+    def set_current(self, path: str) -> int:  #vers 1
+        """Make an Amiga path the program's current directory (the lock, and pr_CurrentDir)."""
+        self.cur = self.new_lock(path)
+        if self.m.process:
+            self.bus.w32(self.m.process + 152, self.cur)
+        return self.cur
 
     def set_err(self, n: int) -> None:  #vers 1
         self.bus.w32(self.m.process + 148, n)
@@ -761,11 +769,15 @@ class Dos(DosList, DosMatch, DosVars):
                     return None, 115
         return (items, vals), 0
 
-    def f_ReadArgs(self):  #vers 1
+    def f_ReadArgs(self):  #vers 2
         cpu = self.cpu
         template = self._cstr(cpu.d[1])
         arr = cpu.d[2]
-        line = self._cstr(self.m.argptr) if not cpu.d[3] else ""
+        line = self._cstr(self.m.argptr)
+        rda = cpu.d[3]
+        if rda and self.bus.r32(rda):                   # the program's own RDArgs with a CSource buffer
+            buf, length, cur = self.bus.r32(rda), self.bus.r32(rda + 4), self.bus.r32(rda + 8)
+            line = bytes(self.bus.ram[buf + cur:buf + length]).split(b"\0")[0].decode("latin-1")
         res, err = self.args_parse(template, line)
         if res is None:
             self.set_err(err)

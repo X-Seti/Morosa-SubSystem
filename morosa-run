@@ -25,7 +25,9 @@ PROGDIR: is the program's folder, and the current folder is where morosa-run was
 # parse
 
 import os
+import re
 import signal
+import time
 import sys
 import threading
 
@@ -101,7 +103,7 @@ class Console:
         self.view.insertPlainText(text.replace("\r", ""))
 
 
-def main(argv: list) -> int:  #vers 2
+def main(argv: list) -> int:  #vers 3
     opts = parse(argv)
     exe = os.path.realpath(__file__)
     tty = sys.stdout.isatty()
@@ -152,7 +154,10 @@ def main(argv: list) -> int:  #vers 2
     from apps.methods import shell as sh
 
     console = None if tty else Console(name)
-    out = (lambda b: (sys.stdout.write(b.decode("latin-1")), sys.stdout.flush())) if tty else console.add
+    if tty:                                               # Amiga CSI (0x9B) is ESC [ on a Linux terminal
+        out = lambda b: (sys.stdout.write(b.replace(b"\x9b", b"\x1b[").decode("latin-1")), sys.stdout.flush())
+    else:                                                 # the console window shows plain text
+        out = lambda b: console.add(re.sub(rb"(\x9b|\x1b\[)[0-9;? ]*[@-~]", b"", b))
     inp = (lambda: sys.stdin.buffer.readline()) if tty and sys.stdin.isatty() else (lambda: b"")
     shell = sh.Shell(config.ensure_amisys(), out=lambda x: None)
     shell.vols["progdir"] = os.path.dirname(path)         # PROGDIR: is the program's own folder
@@ -160,6 +165,7 @@ def main(argv: list) -> int:  #vers 2
     shell.cwd = ("here", [])
     m = mm.Machine(shell, opts["cpu"], out=out, inp=inp)
     m.dos.progdir = "PROGDIR:"
+    m.dos.set_current("here:")                            # the current directory is where morosa-run started
     display = Display()
     display.app_name = name
     disk = os.environ.get("MOROSA_DISK", "")
@@ -182,7 +188,8 @@ def main(argv: list) -> int:  #vers 2
     thread.start()
 
     def check():
-        if thread.is_alive():
+        stop_at = min(result.get("stop_at", float("inf")), getattr(m, "stop_at", float("inf")))
+        if thread.is_alive() and time.time() < stop_at:
             return
         timer.stop()
         err = result.get("error")
@@ -200,9 +207,13 @@ def main(argv: list) -> int:  #vers 2
         app.quit()
 
     def interrupted(*_args):
-        """Ctrl+C in the terminal: stop the program cleanly instead of breaking out of Qt."""
+        """Ctrl+C in the terminal: ask the program to stop; a second Ctrl+C, or 2 seconds, ends morosa-run."""
+        if m.abort:
+            os._exit(130)
+        print(f"\nStopping {name}... (Ctrl+C again to quit at once)", file=sys.stderr, flush=True)
         m.abort = True
         result.setdefault("error", "")
+        result["stop_at"] = time.time() + 2
 
     signal.signal(signal.SIGINT, interrupted)
     timer = QTimer()
