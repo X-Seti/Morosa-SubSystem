@@ -1,4 +1,4 @@
-#this belongs in apps/gui/display.py - Version: 2
+#this belongs in apps/gui/display.py - Version: 3
 # X-Seti - November 17 2026 - Morosa - Morosa Display.
 
 """
@@ -10,6 +10,7 @@ in one resizable Qt window (apps/gui/screen_view.py).
 ##Methods list -
 # Display
 # Display._screens
+# Display.toggle_fps
 # Display._sync
 # Display.attach
 # Display.request
@@ -21,12 +22,14 @@ in one resizable Qt window (apps/gui/screen_view.py).
 # _View.mouseReleaseEvent
 # _View.paintEvent
 
+import os
 import threading
 
 from PyQt6.QtCore import QObject, QTimer, Qt, pyqtSignal
 from PyQt6.QtGui import QImage, QPainter
 from PyQt6.QtWidgets import QMessageBox, QWidget
 
+from apps.gui.fps import FpsMeter
 from apps.gui.screen_view import ScreenView
 
 IDCMP_MOUSEBUTTONS, IDCMP_MOUSEMOVE, IDCMP_CLOSEWINDOW, IDCMP_VANILLAKEY = 0x8, 0x10, 0x200, 0x200000
@@ -39,13 +42,16 @@ class _View(QWidget):
     def __init__(self, display, win: int):  #vers 1
         super().__init__()
         self.display, self.win, self.img, self.stamp = display, win, None, None
+        self.fps = FpsMeter()
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
 
-    def paintEvent(self, _e) -> None:  #vers 1
+    def paintEvent(self, _e) -> None:  #vers 2
+        p = QPainter(self)
         if self.img is not None:
-            p = QPainter(self)
             p.drawImage(0, 0, self.img)
+        if self.display.show_fps:
+            self.fps.draw(p, f"{self.display.checks.rate()} checks/s")
 
     def _post(self, cls: int, code: int, ev) -> None:  #vers 1
         m, win = self.display.machine, self.win
@@ -61,7 +67,10 @@ class _View(QWidget):
     def mouseMoveEvent(self, ev) -> None:  #vers 1
         self._post(IDCMP_MOUSEMOVE, 0, ev)
 
-    def keyPressEvent(self, ev) -> None:  #vers 1
+    def keyPressEvent(self, ev) -> None:  #vers 2
+        if ev.key() == Qt.Key.Key_F12:
+            self.display.toggle_fps()
+            return
         t = ev.text()
         if t:
             m, win, code = self.display.machine, self.win, ord(t[0]) & 0xFF
@@ -85,6 +94,8 @@ class Display(QObject):
         super().__init__(parent)
         self.machine, self.views, self.screen_views = None, {}, {}
         self.app_name, self.disk_name = "", ""              # shown in screen window titles
+        self.show_fps = bool(os.environ.get("MOROSA_FPS"))      # F12 in any window toggles it
+        self.checks = FpsMeter()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._sync)
         self.ask.connect(self._ask)
@@ -95,10 +106,11 @@ class Display(QObject):
         machine.live = True
         self.timer.start(40)
 
-    def _sync(self) -> None:  #vers 2
+    def _sync(self) -> None:  #vers 3
         m = self.machine
         if m is None:
             return
+        self.checks.frame()                              # how often windows are checked for changes
         it, g = m.owners["intuition"], m.owners["graphics"]
         self._screens(m, it)
         wins = [w for w in it.windows if m.bus.r32(w + 46) == it.wb]
@@ -121,9 +133,18 @@ class Display(QObject):
                 view.stamp = st
                 w, h, data = g.image_bytes(bm, b.r32(win + 46) + 44)
                 view.img = QImage(data, w, h, w * 4, QImage.Format.Format_RGB32).copy()
+                view.fps.frame()
                 view.update()
+            elif self.show_fps:
+                view.update()                           # keep the counter current when nothing changes
         for win in [w for w in self.views if w not in wins]:
             self.views.pop(win).deleteLater()
+
+    def toggle_fps(self) -> None:  #vers 1
+        """F12: show or hide the frame counter in every Morosa window."""
+        self.show_fps = not self.show_fps
+        for v in list(self.views.values()) + list(self.screen_views.values()):
+            v.update()
 
     def _screens(self, m, it) -> None:  #vers 1
         """A program's own screens: each one is a single resizable window (F11 for full screen)."""

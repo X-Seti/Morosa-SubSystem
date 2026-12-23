@@ -11,6 +11,7 @@ a tool like SysInfo) gets one resizable window, with F11 or Alt+Enter for full s
   morosa-run --install                  open Amiga programs from the file manager with morosa-run
   morosa-run --uninstall                remove that again
   morosa-run --binfmt                   show how to run Amiga programs straight from a terminal
+  morosa-run --fps PROGRAM              show the frame rate in its windows (F12 toggles it any time)
 
 Text the program prints goes to the terminal when there is one, otherwise to a console window.
 PROGDIR: is the program's folder, and the current folder is where morosa-run was started.
@@ -37,14 +38,16 @@ sys.path.insert(0, ROOT)
 from apps.methods import amiga_filetype as ft
 
 
-def parse(argv: list) -> dict:  #vers 1
+def parse(argv: list) -> dict:  #vers 2
     """Options before the program name; everything after it goes to the program."""
-    opts = {"cpu": 68020, "action": "run", "program": "", "args": []}
+    opts = {"cpu": 68020, "action": "run", "program": "", "args": [], "fps": False}
     i = 0
     while i < len(argv):
         a = argv[i]
         if a in ("-h", "--help"):
             opts["action"] = "help"
+        elif a == "--fps":
+            opts["fps"] = True
         elif a in ("--install", "--uninstall", "--binfmt"):
             opts["action"] = a[2:]
         elif a == "--cpu" and i + 1 < len(argv):
@@ -168,6 +171,7 @@ def main(argv: list) -> int:  #vers 3
     m.dos.set_current("here:")                            # the current directory is where morosa-run started
     display = Display()
     display.app_name = name
+    display.show_fps = display.show_fps or opts["fps"]
     disk = os.environ.get("MOROSA_DISK", "")
     display.disk_name = os.path.basename(disk)
     display.attach(m)

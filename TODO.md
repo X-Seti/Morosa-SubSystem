@@ -44,6 +44,7 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    networking, printer and serial to Linux (CUPS, a pseudo-terminal), clipboard shared with the desktop.
    Each shows on / off and what's using it.
    Controllers: lists USB and Bluetooth pads, which Amiga port each is on, and lets you swap or remap them.
+   Show FPS switch: turns the F12 frame counter on in every Morosa window (same flag as morosa-run --fps).
 5. Programs and games that open their own screen: done for intuition screens (apps/gui/screen_view.py,
    F11 / Alt+Enter full screen). Next: programs that take over the hardware (games) through the full chipset.
 5b. Modern controllers, USB and Bluetooth (today the joystick is keyboard keys only, Settings > Game ports):

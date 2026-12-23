@@ -1,5 +1,6 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - FPS counter: F12 in any Morosa window (screen windows and Workbench windows) shows new frames a second and how often Morosa checks for changes (apps/gui/fps.py). morosa-run --fps or MOROSA_FPS=1 starts with it on.
 - Dec 23 2026 - Drawing in C: screen windows turn bitplanes into a picture in one C call (about 65x faster), and fills, text and BltTemplate draw through one C template routine (video.c 11: planar_bgra, plane_template). Images copy whole rows. Without the C module the fallback works on whole rows too. Rebuild: python3 build_musashi.py build_ext --inplace.
 - Dec 23 2026 - Timer requests sent with SendIO / BeginIO run in the background and are replied when due; CheckIO, WaitIO, AbortIO work. xSysInfo's speed test now measures (Dhrystones, MIPS, MFLOPS, memory speeds).
 - Dec 23 2026 - ReadEClock returns the PAL E-clock rate (709379, was 50) with a 64-bit count; ExecBase EClockFrequency is set.

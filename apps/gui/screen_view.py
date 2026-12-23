@@ -1,11 +1,11 @@
-#this belongs in apps/gui/screen_view.py - Version: 3
+#this belongs in apps/gui/screen_view.py - Version: 4
 # X-Seti - December 22 2026 - Morosa - Morosa custom screen view.
 
 """
 Morosa screen view - a program's own Amiga screen (a game, a tool that opens a custom screen)
 shown as one resizable Linux window. The screen bitmap is drawn first and the screen's windows
 on top; the picture keeps its aspect ratio as the window is resized. F11 or Alt+Enter toggles
-full screen. Mouse and keys go to the Amiga window under the pointer, in that window's coordinates.
+full screen, F12 shows the frame rate. Mouse and keys go to the Amiga window under the pointer, in that window's coordinates.
 """
 
 ##Methods list -
@@ -32,6 +32,8 @@ from PyQt6.QtCore import QRect, Qt, QTimer
 from PyQt6.QtGui import QColor, QImage, QPainter
 from PyQt6.QtWidgets import QWidget
 
+from apps.gui.fps import FpsMeter
+
 IDCMP_MOUSEBUTTONS, IDCMP_MOUSEMOVE, IDCMP_CLOSEWINDOW, IDCMP_VANILLAKEY = 0x8, 0x10, 0x200, 0x200000
 SELECTDOWN, SELECTUP, MENUDOWN, MENUUP = 0x68, 0xE8, 0x69, 0xE9
 WFLG_BACKDROP = 0x100
@@ -46,6 +48,7 @@ class ScreenView(QWidget):
         self.img, self.stamp = None, None
         self.held = None                                  # window that got the last button press
         self.closing = False                              # set once [X] has stopped the program
+        self.fps = FpsMeter()
         self.pix = (1, 1)                                 # pixel shape: lores and non-laced pixels are wide or tall
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -65,6 +68,8 @@ class ScreenView(QWidget):
         st = (tuple(g.stamp(bm) for bm in bms) + tuple((b.r16(w + 4), b.r16(w + 6)) for w in wins)
               + (pal, self.title_text()))
         if st == self.stamp and not force:
+            if self.display.show_fps:
+                self.update()                             # keep the counter current when nothing changes
             return
         self.stamp = st
         w, h, data = g.image_bytes(bms[0], vp)
@@ -82,6 +87,7 @@ class ScreenView(QWidget):
             p.drawImage(b.r16(win + 4), b.r16(win + 6), wimg)
         p.end()
         self.img = img
+        self.fps.frame()
         self.setWindowTitle(self.title_text())
         self.update()
 
@@ -110,6 +116,9 @@ class ScreenView(QWidget):
         p.fillRect(self.rect(), Qt.GlobalColor.black)
         if self.img is not None:
             p.drawImage(self._box(), self.img)
+        if self.display.show_fps:
+            size = f"  {self.img.width()}x{self.img.height()}" if self.img is not None else ""
+            self.fps.draw(p, f"{self.display.checks.rate()} checks/s{size}")
 
     # ---- input ----
     def _to_screen(self, ev) -> tuple:  #vers 1
@@ -156,6 +165,9 @@ class ScreenView(QWidget):
         self.mousePressEvent(ev)
 
     def keyPressEvent(self, ev) -> None:  #vers 1
+        if ev.key() == Qt.Key.Key_F12:
+            self.display.toggle_fps()
+            return
         if ev.key() == Qt.Key.Key_F11 or (ev.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
                                           and ev.modifiers() & Qt.KeyboardModifier.AltModifier):
             self.toggle_full_screen()
