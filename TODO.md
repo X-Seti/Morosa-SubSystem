@@ -105,3 +105,15 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
 - Appicon needed - Links to App_Settings_System.py themes.
 - Native core: no bus errors on unmapped access; 68060 runs as 68040; Gary timeout and MMU faults untested.
 - Extended ADF: no writes; Turrican II title shows thin raster glitches.
+
+## Next: CPU speed (Dec 23 measurements, SysInfo 4.4 on Keith's Ryzen laptop)
+- Amiberry (68040, no JIT) 131,176 Dhrystones / 136.9 MIPS; FS-UAE (A4000 68030) 75,841 / 79.2;
+  Morosa (68020+68882, Musashi C core) 28,390 / 29.6. Morosa is 2.7x behind FS-UAE, 4.6x behind Amiberry.
+- Not the Python work between slices: 20,000 / 200,000 / 1,000,000-cycle slices measured the same.
+  The time is Musashi decoding and running each instruction. UAE's generated core (one C function per
+  opcode) is the difference. Options: Moira (vAmiga's C++ core), or a UAE-style generated core;
+  a JIT later.
+- xSysInfo SPEED: the E-clock now counts the machine thread's CPU time while a program runs. Its strict
+  75 ms chunks can be rejected on a busy computer (it rejects Amiberry's interpreter too).
+- SysInfo shows ICache OFF: set CACR at start the way Kickstart does (cosmetic, Musashi has no cache).
+- CD32: Top Gear 2 says not enough memory on a stock CD32 (see the CD32 notes above).
