@@ -1,4 +1,4 @@
-#this belongs in apps/gui/screen.py - Version: 26
+#this belongs in apps/gui/screen.py - Version: 27
 # X-Seti - November 17 2026 - Morosa - Morosa Machine Screen.
 
 """
@@ -77,7 +77,7 @@ KEYMAP = {
 class MachineScreen(QWidget):
     """Runs machine.run_frame() on a 20 ms timer and shows its framebuffer."""
 
-    def __init__(self, machine, audio: bool = True, status: bool = True, joykeys: dict = None, trim: bool = False, snd_out: str = "qt", view: dict = None, parent=None):  #vers 9
+    def __init__(self, machine, audio: bool = True, status: bool = True, joykeys: dict = None, trim: bool = False, snd_out: str = "qt", view: dict = None, parent=None):  #vers 10
         super().__init__(parent)
         self.m = machine
         self.status, self.paused, self.hold = status, False, {}
@@ -88,6 +88,12 @@ class MachineScreen(QWidget):
         self.fps, self.fcount, self.ftime = 0, 0, time.monotonic()
         self.joystick = dict(up=False, down=False, left=False, right=False, fire=False, fire2=False)
         self.joymap = {k: a for a, k in (joykeys or {}).items()}
+        if "cd32" in getattr(machine.ports, "devs", ()):          # the CD32 pad's other buttons
+            K = Qt.Key
+            for a, k in (("yellow", K.Key_Shift), ("green", K.Key_Z), ("play", K.Key_Return),
+                         ("rwd", K.Key_PageUp), ("ffw", K.Key_PageDown)):
+                self.joymap.setdefault(k, a)
+                self.joystick[a] = False
         self.img = None
         self.sink = self.out = self.pw = None
         self.snd_out = snd_out

@@ -1,4 +1,4 @@
-#this belongs in apps/methods/cd_boot.py - Version: 1
+#this belongs in apps/methods/cd_boot.py - Version: 2
 # X-Seti - December 23 2026 - Morosa - Boot CD32 and CDTV discs from the desktop.
 
 """
@@ -185,7 +185,7 @@ def _rom_folders() -> list:
     return folders
 
 
-def make_profile(kind: str) -> dict:  #vers 1
+def make_profile(kind: str) -> dict:  #vers 2
     """A CD32 / CDTV profile from the ROMs found; ValueError saying what's missing."""
     from apps.methods import config
     ks, ext = find_roms(kind, _rom_folders())
@@ -200,6 +200,9 @@ def make_profile(kind: str) -> dict:  #vers 1
         raise ValueError(f"Found Kickstart 40.60 but no CD32 extended ROM. A CD32 needs {need}.")
     p = dict(config.PROFILE_DEFAULT)
     p.update({"preset": kind, "rom": ks, "ext_rom": ext})
+    if kind == "CD32":            # an SX-32 with 8 MB Fast RAM: retail discs don't mind, and the floppy games
+        p.update({"cart": "SX-32", "fast_mb": 8})    # put on CD (one big program) need more than 2 MB
+        p["port1"] = "cd32"       # a CD32 pad in port 2
     return p
 
 

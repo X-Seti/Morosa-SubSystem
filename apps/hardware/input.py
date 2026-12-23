@@ -1,4 +1,4 @@
-#this belongs in apps/hardware/input.py - Version: 4
+#this belongs in apps/hardware/input.py - Version: 5
 # X-Seti - November 17 2026 - Morosa - Morosa Keyboard, Mouse and Joystick.
 
 """
@@ -19,6 +19,8 @@ and the magic mouse: the Amiga pointer follows the desktop pointer, no capture n
 # MagicMouse.target
 # Ports
 # Ports._dat
+# Ports.cia_out
+# Ports.pad_bits
 # Ports._press
 # Ports.fire_bits
 # Ports._polled
@@ -118,14 +120,24 @@ class MagicMouse:
         self.last = (sx, sy, out[0], out[1])
 
 
-class Ports:
-    """Game port 1 mouse (JOY0DAT), game port 2 joystick (JOY1DAT); buttons reach CIA-A PRA and POTGOR."""
+# CD32 pad buttons in the order the pad shifts them out (shifter 8 down to 2)
+PAD_BUTTONS = ("blue", "red", "yellow", "green", "ffw", "rwd", "play")
 
-    def __init__(self):  #vers 2
+
+class Ports:
+    """Game port 1 mouse (JOY0DAT), game port 2 joystick (JOY1DAT); buttons reach CIA-A PRA and POTGOR.
+    A port can also hold a CD32 pad ("cd32"): red and blue act as fire and fire 2, and when the program
+    drives pin 5 low it clocks all seven buttons out on pin 9 with the fire line (CIA-A PRA as output)."""
+
+    def __init__(self):  #vers 3
         self.devs = ["mouse", "joy"]
         self.x = self.y = 0
         self.left = self.right = False
         self.up = self.down = self.jl = self.jr = self.fire = self.fire2 = False
+        self.pad = dict.fromkeys(PAD_BUTTONS, False)
+        self.potgo = 0
+        self.shifter = [8, 8]
+        self.clock = [0x40, 0x80]                    # last level of each port's fire line
 
     def mouse_move(self, dx: int, dy: int) -> None:  #vers 1
         self.x = self.x + dx & 0xFF
@@ -143,14 +155,49 @@ class Ports:
             else:
                 setattr(self, "_rel_" + name, True)
 
-    def joy(self, up=False, down=False, left=False, right=False, fire=False, fire2=False) -> None:  #vers 2
+    def joy(self, up=False, down=False, left=False, right=False, fire=False, fire2=False, **pad) -> None:  #vers 3
+        """Joystick directions and buttons; a CD32 pad's other buttons by name (yellow=True ...).
+        Red is the fire button and blue the second one."""
         self.up, self.down, self.jl, self.jr, self.fire, self.fire2 = up, down, left, right, fire, fire2
+        for k in PAD_BUTTONS:
+            self.pad[k] = bool(pad.get(k, False))
+        self.pad["red"], self.pad["blue"] = fire, fire2
+
+    def cia_out(self, pra: int, ddra: int) -> None:  #vers 1
+        """CIA-A port A written: a falling fire line, driven as an output while pin 5 is low, shifts the pad."""
+        for i in (0, 1):
+            but = 0x40 << i
+            p5dir, p5dat = 0x0200 << (i * 4), 0x0100 << (i * 4)
+            if not self.potgo & p5dir or not self.potgo & p5dat:
+                if ddra & but and (pra & but) != self.clock[i] and not pra & but:
+                    self.shifter[i] = max(0, self.shifter[i] - 1)
+            self.clock[i] = pra & but
+
+    def pad_bits(self, potgor: int) -> int:  #vers 1
+        """POTGOR as a port with a CD32 pad sees it: pin 9 carries the shifted button."""
+        for i in (0, 1):
+            if self.devs[i] != "cd32":
+                continue
+            p9dir, p9dat = 0x0800 << (i * 4), 0x0400 << (i * 4)
+            p5dir, p5dat = 0x0200 << (i * 4), 0x0100 << (i * 4)
+            potgor = potgor & ~p5dat | self.potgo & p5dat
+            if not self.potgo & p9dir:
+                potgor |= p9dat
+            if not self.potgo & p5dir or (self.potgo & p5dat and self.potgo & p5dir):
+                self.shifter[i] = 8                  # not shifting: the register stays at blue
+                if self.pad["blue"]:
+                    potgor &= ~p9dat
+                continue
+            s = self.shifter[i]
+            if s == 0 or (s >= 2 and self.pad[PAD_BUTTONS[8 - s]]):
+                potgor &= ~p9dat                     # shifter 1 returns one: the pad's ID bit
+        return potgor
 
     def _dat(self, dev: str) -> int:  #vers 1
         """JOYxDAT value for what is plugged in: mouse, joy or none."""
         if dev == "mouse":
             return self.y << 8 | self.x
-        if dev == "joy":
+        if dev in ("joy", "cd32"):
             r, l, u, d = (1 if x else 0 for x in (self.jr, self.jl, self.up, self.down))
             return l << 9 | (l ^ u) << 8 | r << 1 | (r ^ d)
         return 0
@@ -159,7 +206,7 @@ class Ports:
         """Button state on a port: first or second button of the plugged device."""
         if dev == "mouse":
             return self.right if second else self.left
-        if dev == "joy":
+        if dev in ("joy", "cd32"):
             return self.fire2 if second else self.fire
         return False
 
@@ -177,18 +224,24 @@ class Ports:
                 setattr(self, "_rel_" + name, False)
                 setattr(self, name, False)
 
-    def read(self, off: int):  #vers 4
+    def read(self, off: int):  #vers 5
         if off == 0x00A:
             return self._dat(self.devs[0])
         if off == 0x00C:
             return self._dat(self.devs[1])
         if off == 0x016:
-            v = 0xFFFF & ~(0x400 if self._press(self.devs[0], True) else 0) & ~(0x4000 if self._press(self.devs[1], True) else 0)
+            v = 0xFFFF
+            for i, bit in ((0, 0x400), (1, 0x4000)):
+                if self.devs[i] != "cd32" and self._press(self.devs[i], True):
+                    v &= ~bit
             self._polled("right")
-            return v
+            return self.pad_bits(v) if "cd32" in self.devs else v
         return None
 
-    def write(self, off: int, v: int) -> bool:  #vers 1
+    def write(self, off: int, v: int) -> bool:  #vers 2
+        if off == 0x034:                              # POTGO: pin 5 / pin 9 directions and levels
+            self.potgo = v
+            return False                              # Paula sees it too
         if off == 0x036:
             self.x, self.y = v & 0xFF, v >> 8 & 0xFF
             return True

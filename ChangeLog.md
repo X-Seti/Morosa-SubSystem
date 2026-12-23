@@ -1,5 +1,8 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - CD32 pad: port 2 of a CD32 holds a CD32 pad (protocol as WinUAE: pin 5 low, fire line clocks the 7 buttons out on pin 9). Red = Ctrl (fire), blue = Alt (fire 2), yellow = Shift, green = Z, play = Return, rewind / forward = Page Up / Page Down. Settings > Ports has a CD32 pad choice.
+- Dec 23 2026 - CD32 discs boot with an SX-32 and 8 MB Fast RAM: disc versions of floppy games (one big program, WHDLoad collections) need more than the stock 2 MB; retail discs don't mind.
+- Dec 23 2026 - Fixed: AGA lores screens with 64-bit fetch (FMODE 3) were drawn 8 pixels to the right, cutting off their right edge (CD32 Turrican collection menu). The 8 pixel delay is for hires only.
 - Dec 23 2026 - Fixed: CD32 discs didn't boot (black screen, the drive read the start of the disc over and over). The Nov 19 fix that clears sector byte 2 had been lost from akiko_cd.py; back in. Tested from your collection: Now That's What I Call Games (title page), Syndicate (language screen), Chaos Engine (title menu).
 - Dec 23 2026 - CD images: WAVE audio tracks in .cue sheets (TOSEC CD32 sets: .iso data track + .wav audio tracks) start after the WAV header, so the audio tracks line up.
 - Dec 23 2026 - morosa-run --fill-from-vault FOLDER [--vault DIR]... [--dry-run]: fills empty (0 byte) and missing disks of the folder's (Disk n of N) sets from your games vault, using the vault disk with the closest tags; zipped disks are unpacked; files holding data are never touched (apps/methods/vault_fill.py). The vault folders are remembered.

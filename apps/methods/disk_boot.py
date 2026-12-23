@@ -153,6 +153,10 @@ def boot(path: str, profile_name: str = "", fps: bool = False, machine: str = ""
     p = {**config.PROFILE_DEFAULT, **prof}
     if cd:
         disks = []
+        if p["preset"] == "CD32" and p.get("port1") == "joy":
+            p["port1"] = "cd32"                            # a CD32 has its pad in port 2
+        if p["preset"] == "CD32" and p.get("cart") not in ("SX-1", "SX-32", "TF328/TF330/TF360"):
+            p.update({"cart": "SX-32", "fast_mb": max(8, p.get("fast_mb", 0))})   # floppy games on CD need it
         p["hd"] = [cd] + [""] * (len(p["hd"]) - 1)        # the CD32 / CDTV drive
         p["df"] = [""] * 4
     else:

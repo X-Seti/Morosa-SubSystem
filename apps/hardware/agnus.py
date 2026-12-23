@@ -297,7 +297,9 @@ class Agnus:
             self.denise.cw, self.denise.cw0 = [], {}
         else:
             planes = self._fetch_planes() if vs <= v < ve else []
-            x_abs = 2 * self.ddfstrt + (9 if self.denise.bplcon0 & 0x8040 else 17) + (8 if self.denise.fetch_mult() == 4 else 0)
+            hires = self.denise.bplcon0 & 0x8040
+            # 64-bit fetch (FMODE 3) delays hires pictures by 8 pixels; lores ones start where OCS does
+            x_abs = 2 * self.ddfstrt + (9 if hires else 17) + (8 if hires and self.denise.fetch_mult() == 4 else 0)
             self.denise.render_line(v, planes, x_abs, (hs, he), (vs, ve))
         if cpu_run:
             cpu_run(self.ccl * 2)

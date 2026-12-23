@@ -136,7 +136,8 @@ class Amiga:
         self.rom = b""
         self.wcs, self.wcs_lock = None, False
         self.paula = Paula(irq=self._irq, nch=snd[0], bits=snd[1], rate=snd[2])
-        self.ciaa = CIA(irq=lambda lv: lv and self.paula.request(0x0008), port_in=self._ciaa_in)
+        self.ciaa = CIA(irq=lambda lv: lv and self.paula.request(0x0008), port_in=self._ciaa_in,
+                        port_out=lambda port, v: port == 0 and self.ports.cia_out(self.ciaa.pra, self.ciaa.ddra))
         self.drives = [Floppy() for _ in range(4)]
         self.ciab = CIA(irq=lambda lv: lv and self.paula.request(0x2000), port_out=self._ciab_out)
         ecs = chipset == "ecs"

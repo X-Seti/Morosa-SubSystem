@@ -258,8 +258,8 @@ class SettingsWindow(QMainWindow):
         self.snd_sep.setValue(100)
         self.hwinfo = QLabel("")
         self.port0, self.port1 = QComboBox(), QComboBox()
-        self.port0.addItems(["Mouse", "Joystick", "None"])
-        self.port1.addItems(["Mouse", "Joystick", "None"])
+        self.port0.addItems(["Mouse", "Joystick", "None", "CD32 pad"])
+        self.port1.addItems(["Mouse", "Joystick", "None", "CD32 pad"])
         self.port1.setCurrentIndex(1)
         self.mouse_mode = QComboBox()
         self.mouse_mode.addItems(["Follows the desktop pointer", "Captured (click to grab, Left Ctrl + Alt frees)"])
@@ -1135,8 +1135,9 @@ class SettingsWindow(QMainWindow):
         self.z2.setCurrentIndex({0: 0, 512: 1, 1024: 2, 2048: 3, 4096: 4, 8192: 5}.get(p.get("z2_kb", 0), 0))
         self.z3.setCurrentIndex({0: 0, 16384: 1, 32768: 2, 65536: 3, 131072: 4, 262144: 5, 524288: 6, 1048576: 7}.get(p.get("z3_kb", 0), 0))
         self.proc.setCurrentIndex({0: 0, 4096: 1, 8192: 2, 16384: 3, 32768: 4, 65536: 5, 131072: 6, 262144: 7}.get(p.get("proc_kb", 0), 0))
-        self.port0.setCurrentIndex(("mouse", "joy", "none").index(p.get("port0", "mouse")))
-        self.port1.setCurrentIndex(("mouse", "joy", "none").index(p.get("port1", "joy")))
+        ports = ("mouse", "joy", "none", "cd32")
+        self.port0.setCurrentIndex(ports.index(p.get("port0", "mouse")) if p.get("port0") in ports else 0)
+        self.port1.setCurrentIndex(ports.index(p.get("port1", "joy")) if p.get("port1") in ports else 1)
         self.mouse_mode.setCurrentIndex(("magic", "capture").index(p.get("mouse", "magic")))
         for c, v in zip(self.dfwp, p.get("df_write", [False] * 4)):
             c.setChecked(not v)
@@ -1206,7 +1207,7 @@ class SettingsWindow(QMainWindow):
             raise ValueError("Settings > RAM > Zorro RAM boards must be sizes in KB, comma separated (or empty)")
         return {"preset": self.preset.currentText(), "cpu": 0 if self.cpu.currentIndex() == 0 else cpu_number(self.cpu.currentText()), "cpu_name": "" if self.cpu.currentIndex() == 0 else self.cpu.currentText(),
                 "fast_mb": self.fast.value(), "addr24": self.addr24.isChecked(), "fpu": next(i for i, r in enumerate(self.fpu) if r.isChecked()), "clx": next(i for i, r in enumerate(self.clx) if r.isChecked()), "chipset": ("", "ocs", "ecs")[self.chipset.currentIndex()], "c2p": self.c2p.isChecked(), "z2_kb": (0, 512, 1024, 2048, 4096, 8192)[self.z2.currentIndex()], "z3_kb": (0, 16384, 32768, 65536, 131072, 262144, 524288, 1048576)[self.z3.currentIndex()],
-                "proc_kb": (0, 4096, 8192, 16384, 32768, 65536, 131072, 262144)[self.proc.currentIndex()], "df_write": [not c.isChecked() for c in self.dfwp], "vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "rtg": self.rtg.isChecked(), "blit": int(self.blit[0].isChecked()), "snd_filter": self.snd_filter.currentIndex(), "snd_sep": self.snd_sep.value(), "port0": ("mouse", "joy", "none")[self.port0.currentIndex()], "port1": ("mouse", "joy", "none")[self.port1.currentIndex()], "mouse": ("magic", "capture")[self.mouse_mode.currentIndex()], "slow_kb": (0, 512, 1024, 1792)[self.slow.currentIndex()], "disp_line": self.disp_line.currentIndex(), "disp_filter": self.disp_filter.currentIndex(), "disp_aspect": self.disp_aspect.currentIndex(), "disp_scale": self.disp_scale.currentIndex(), "disp_skip": self.disp_skip.currentIndex(),
+                "proc_kb": (0, 4096, 8192, 16384, 32768, 65536, 131072, 262144)[self.proc.currentIndex()], "df_write": [not c.isChecked() for c in self.dfwp], "vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "rtg": self.rtg.isChecked(), "blit": int(self.blit[0].isChecked()), "snd_filter": self.snd_filter.currentIndex(), "snd_sep": self.snd_sep.value(), "port0": ("mouse", "joy", "none", "cd32")[self.port0.currentIndex()], "port1": ("mouse", "joy", "none", "cd32")[self.port1.currentIndex()], "mouse": ("magic", "capture")[self.mouse_mode.currentIndex()], "slow_kb": (0, 512, 1024, 1792)[self.slow.currentIndex()], "disp_line": self.disp_line.currentIndex(), "disp_filter": self.disp_filter.currentIndex(), "disp_aspect": self.disp_aspect.currentIndex(), "disp_scale": self.disp_scale.currentIndex(), "disp_skip": self.disp_skip.currentIndex(),
                 "snd_out": ("qt", "pipewire")[self.snd_out.currentIndex()], "snd_rate": int(self.snd_rate.currentText()),
                 "snd_bits": (8, 16, 24, 32)[self.snd_bits.currentIndex()], "snd_ch": int(self.snd_ch.currentText()), "swapper": [self.swap.item(i).text() for i in range(self.swap.count())], "chip_kb": (0, 256, 512, 1024, 2048, 8192)[self.chip.currentIndex()], "mhz": self.SPEEDS[self.speed.currentIndex()], "pal": self.pal.currentIndex() == 0, "rom": self.rom.text(), "ext_rom": self.ext_rom.text(), "xfer": self.xfer.text(), "cart": self.cart.currentText(), "rtc": self.rtc.isChecked(), "bootstrap": self.bootstrap.text(),
                 "df": [e.text() for e in self.df], "hd": [e.text() for e in self.hd], "hd_pri": [c.value() for c in self.hd_pri], "hd_ss": [e.text() for e in self.hd_ss], "hd_limit": [c.value() for c in self.hd_limit], "hdf_write": self.hdf_write.isChecked(), "hf_heads": self.hf_heads.value(), "hf_spt": self.hf_spt.value(),
