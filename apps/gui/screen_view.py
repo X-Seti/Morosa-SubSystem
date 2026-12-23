@@ -26,6 +26,8 @@ full screen, F12 shows the frame rate. Mouse and keys go to the Amiga window und
 # ScreenView.title_text
 # ScreenView.toggle_full_screen
 
+import os
+import sys
 import time
 
 from PyQt6.QtCore import QRect, Qt, QTimer
@@ -34,6 +36,7 @@ from PyQt6.QtWidgets import QWidget
 
 from apps.gui.fps import FpsMeter
 
+MOUSE_DEBUG = bool(os.environ.get("MOROSA_MOUSE_DEBUG"))     # print where each click lands
 IDCMP_MOUSEBUTTONS, IDCMP_MOUSEMOVE, IDCMP_CLOSEWINDOW, IDCMP_VANILLAKEY = 0x8, 0x10, 0x200, 0x200000
 SELECTDOWN, SELECTUP, MENUDOWN, MENUUP = 0x68, 0xE8, 0x69, 0xE9
 WFLG_BACKDROP = 0x100
@@ -139,9 +142,13 @@ class ScreenView(QWidget):
                 return win
         return 0
 
-    def _send(self, cls: int, code: int, ev, win: int = None) -> None:  #vers 1
+    def _send(self, cls: int, code: int, ev, win: int = None) -> None:  #vers 2
         m = self.display.machine
         sx, sy = self._to_screen(ev)
+        if MOUSE_DEBUG and cls == IDCMP_MOUSEBUTTONS:
+            print(f"[mouse] window {self.width()}x{self.height()} dpr {self.devicePixelRatioF():.2f} "
+                  f"click {ev.position().x():.0f},{ev.position().y():.0f} picture {self._box().getRect()} "
+                  f"-> screen {sx},{sy}", file=sys.stderr, flush=True)
         win = win or self._target(sx, sy)
         if not win:
             return
