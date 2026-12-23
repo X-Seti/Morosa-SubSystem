@@ -1,4 +1,4 @@
-#this belongs in apps/methods/amiga_filetype.py - Version: 2
+#this belongs in apps/methods/amiga_filetype.py - Version: 3
 # X-Seti - December 22 2026 - Morosa - Amiga program file type for the Linux desktop.
 
 """
@@ -31,6 +31,12 @@ MIME_XML = """<?xml version="1.0" encoding="UTF-8"?>
     <magic priority="60">
       <match type="big32" offset="0" value="0x000003f3"/>
     </magic>
+  </mime-type>
+  <mime-type type="application/x-amiga-disk-format">
+    <comment>Amiga disk image</comment>
+    <generic-icon name="media-floppy"/>
+    <glob pattern="*.adf" weight="80"/>
+    <glob pattern="*.adz" weight="80"/>
   </mime-type>
 </mime-info>
 """
@@ -69,6 +75,7 @@ Categories=System;Emulator;
 # Dolphin right-click: an "Amiga" submenu (Plasma 6 reads ~/.local/share/kio/servicemenus/, files must be executable)
 MENU_DISK = """[Desktop Entry]
 Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
 MimeType=application/x-amiga-disk-format;
 Actions=launch;launchwith;unpack;install;setmachine;
 X-KDE-Submenu=Amiga
@@ -103,6 +110,7 @@ Exec={exe} --set-disk-profile
 
 MENU_PROGRAM = """[Desktop Entry]
 Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
 MimeType=application/x-amiga-executable;
 Actions=run;runfps;terminal;
 X-KDE-Submenu=Amiga
@@ -144,7 +152,7 @@ def is_amiga_program(path: str) -> bool:  #vers 1
     return kind(path) == "program"
 
 
-def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 2
+def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 3
     """Register the file type for this user; returns lines describing what was done."""
     data = _data_home()
     done = []
@@ -152,7 +160,7 @@ def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 2
     os.makedirs(mime_dir, exist_ok=True)
     with open(os.path.join(mime_dir, "morosa-amiga.xml"), "w") as f:
         f.write(MIME_XML)
-    done.append(f"MIME type {MIME_TYPE} -> {mime_dir}/morosa-amiga.xml")
+    done.append(f"MIME types {MIME_TYPE}, application/x-amiga-disk-format (*.adf, *.adz) -> {mime_dir}/morosa-amiga.xml")
     app_dir = os.path.join(data, "applications")
     os.makedirs(app_dir, exist_ok=True)
     with open(os.path.join(app_dir, "morosa-run.desktop"), "w") as f:
@@ -179,7 +187,8 @@ def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 2
         done.append(f"Command -> {link}")
     for cmd in (["update-mime-database", os.path.join(data, "mime")],
                 ["update-desktop-database", app_dir],
-                ["xdg-mime", "default", "morosa-run.desktop", MIME_TYPE]):
+                ["xdg-mime", "default", "morosa-run.desktop", MIME_TYPE],
+                ["kbuildsycoca6"]):
         if shutil.which(cmd[0]):
             run(cmd, check=False)
             done.append("Ran " + " ".join(cmd))
