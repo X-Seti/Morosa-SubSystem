@@ -128,7 +128,7 @@ class Intuition(Gadgets):
         self.ex.new_list(p + 20)
         return p
 
-    def _screen(self, w: int, h: int, depth: int, title: str, left: int = 0, top: int = 0) -> int:  #vers 2
+    def _screen(self, w: int, h: int, depth: int, title: str, left: int = 0, top: int = 0) -> int:  #vers 3
         b, ex = self.bus, self.ex
         gfx = self.m.owners["graphics"]
         s = ex.alloc(SCREEN_SIZE)
@@ -157,6 +157,7 @@ class Intuition(Gadgets):
         self.cpu.a[1] = rp
         gfx.f_InitRastPort()
         b.w32(rp + 4, bm)
+        gfx.attach_colormap(s + 44, 1 << min(depth, 8))      # ViewPort.ColorMap shares the screen palette
         vp = s + 44
         b.w32(vp + 16, rp)
         for i, c in WB_PALETTE.items():

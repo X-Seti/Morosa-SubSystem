@@ -1,4 +1,4 @@
-#this belongs in apps/core/exec.py - Version: 2
+#this belongs in apps/core/exec.py - Version: 3
 # X-Seti - November 17 2026 - Morosa - Morosa exec.library and utility.library.
 
 """
@@ -7,6 +7,39 @@ Morosa exec.library - memory, lists, libraries, messages and tasks for natively 
 
 ##Methods list -
 # Exec
+# Exec._add_lib
+# Exec.init_struct
+# Exec.make_functions
+# Exec.make_library
+# Exec.f_AddDevice
+# Exec.f_AddLibrary
+# Exec.f_AddMemHandler
+# Exec.f_Alert
+# Exec.f_AllocAbs
+# Exec.f_AllocTrap
+# Exec.f_CachePostDMA
+# Exec.f_CachePreDMA
+# Exec.f_Cause
+# Exec.f_ColdReboot
+# Exec.f_Debug
+# Exec.f_FreeTrap
+# Exec.f_InitResident
+# Exec.f_InitStruct
+# Exec.f_MakeFunctions
+# Exec.f_MakeLibrary
+# Exec.f_NewMinList
+# Exec.f_ObtainQuickVector
+# Exec.f_Procure
+# Exec.f_RemDevice
+# Exec.f_RemLibrary
+# Exec.f_RemMemHandler
+# Exec.f_SetExcept
+# Exec.f_SetIntVector
+# Exec.f_SetSR
+# Exec.f_SetTaskPri
+# Exec.f_StackSwap
+# Exec.f_SumKickData
+# Exec.f_Vacate
 # Exec.free_in
 # Exec.make_mem_list
 # Exec.mem_stats
@@ -20,7 +53,11 @@ Morosa exec.library - memory, lists, libraries, messages and tasks for natively 
 # Exec.f_Allocate
 # Exec.f_AddPort
 # Exec.f_AddIntServer
+# Exec._init_semaphore
+# Exec._obtain
+# Exec._release
 # Exec.f_AddResource
+# Exec.f_AddSemaphore
 # Exec.f_AddTail
 # Exec.f_AllocMem
 # Exec.f_AllocPooled
@@ -66,7 +103,13 @@ Morosa exec.library - memory, lists, libraries, messages and tasks for natively 
 # Exec.f_ReplyMsg
 # Exec.f_SetSignal
 # Exec.f_Signal
+# Exec.f_ObtainSemaphoreList
+# Exec.f_FindResident
+# Exec.make_residents
 # Exec.f_OpenResource
+# Exec.f_ReleaseSemaphoreList
+# Exec.f_RemSemaphore
+# Exec.f_FindSemaphore
 # Exec.f_RemResource
 # Exec.f_SuperState
 # Exec.f_Supervisor
@@ -309,6 +352,312 @@ class Exec(Devices):
         cpu._frame0(old, ret, 32)                        # the frame a TRAP #0 would push
         cpu.push32(cpu.a[5])                             # the hook's return pops this into PC
 
+    def make_residents(self, names: list) -> None:  #vers 1
+        """A Resident (ROM tag) for each built-in library, in ExecBase's ResModules array, as Kickstart has."""
+        b = self.bus
+        self.residents = {}
+        for name in names:
+            full = name + ".library"
+            rt = self.alloc(26)
+            nm = self.alloc(len(full) + 4)
+            ids = self.alloc(len(full) + 24)
+            self.put_cstr(nm, full)
+            self.put_cstr(ids, f"{name} 47.1 (22.12.2026)\r\n")
+            b.w16(rt, 0x4AFC)                            # rt_MatchWord
+            b.w32(rt + 2, rt)                            # rt_MatchTag
+            b.w32(rt + 6, rt + 26)                       # rt_EndSkip
+            b.w8(rt + 10, 0x80)                          # RTF_AUTOINIT
+            b.w8(rt + 11, 47)                            # rt_Version
+            b.w8(rt + 12, 9)                             # NT_LIBRARY
+            b.w8(rt + 13, 0)
+            b.w32(rt + 14, nm)
+            b.w32(rt + 18, ids)
+            b.w32(rt + 22, 0)
+            self.residents[full] = rt
+        arr = self.alloc(4 * len(self.residents) + 4)
+        for i, rt in enumerate(self.residents.values()):
+            b.w32(arr + 4 * i, rt)
+        b.w32(arr + 4 * len(self.residents), 0)
+        b.w32(self.m.base + 300, arr)                    # ResModules
+
+    def f_FindResident(self):  #vers 1
+        """Resident (ROM tag) by name in A1, or 0."""
+        cpu = self.cpu
+        name = self.cstr(cpu.a[1]) if cpu.a[1] else ""
+        cpu.d[0] = getattr(self, "residents", {}).get(name, 0)
+
+    # ---- memory handlers, caches, CPU ----
+    def f_AddMemHandler(self):  #vers 1
+        """Low-memory handlers: kept; Morosa never runs short of memory, so they aren't called."""
+        self.mem_handlers = getattr(self, "mem_handlers", []) + [self.cpu.a[1]]
+
+    def f_RemMemHandler(self):  #vers 1
+        hs = getattr(self, "mem_handlers", [])
+        if self.cpu.a[1] in hs:
+            hs.remove(self.cpu.a[1])
+
+    def f_CachePreDMA(self):  #vers 1
+        """Address back unchanged; the length (A1 points to it) is all contiguous here."""
+        self.cpu.d[0] = self.cpu.a[0]
+
+    def f_CachePostDMA(self):  #vers 1
+        pass
+
+    def f_SetSR(self):  #vers 1
+        """New SR = (old & ~mask) | (new & mask); D0 = old SR."""
+        cpu = self.cpu
+        old = cpu.sr
+        new, mask = cpu.d[0] & 0xFFFF, cpu.d[1] & 0xFFFF
+        cpu.set_sr((old & ~mask) | (new & mask))
+        cpu.d[0] = old
+
+    def f_SumKickData(self):  #vers 1
+        self.cpu.d[0] = 0
+
+    def f_Debug(self):  #vers 1
+        pass
+
+    def f_Alert(self):  #vers 1
+        """A dead-end alert (bit 31 of D7) stops the program; a recovery alert is ignored."""
+        code = self.cpu.d[7]
+        if code & 0x80000000:
+            from apps.core.machine import Guru
+            raise Guru(f"Alert {code:08X}")
+
+    def f_ColdReboot(self):  #vers 1
+        from apps.core.machine import Guru
+        raise Guru("the program asked for a reboot")
+
+    def f_Procure(self):  #vers 1
+        self.cpu.d[0] = 1
+
+    def f_Vacate(self):  #vers 1
+        pass
+
+    # ---- tasks ----
+    def f_SetTaskPri(self):  #vers 1
+        cpu, b = self.cpu, self.bus
+        task = cpu.a[1]
+        old = b.r8(task + 9)
+        b.w8(task + 9, cpu.d[0] & 0xFF)
+        cpu.d[0] = old - 256 if old & 0x80 else old
+
+    def f_SetExcept(self):  #vers 1
+        cpu, b = self.cpu, self.bus
+        t = b.r32(self.m.base + 276) or self.m.process
+        old = b.r32(t + 30)
+        b.w32(t + 30, (old & ~cpu.d[1]) | (cpu.d[0] & cpu.d[1]))
+        cpu.d[0] = old
+
+    def f_AllocTrap(self):  #vers 1
+        """Trap numbers 0-15; D0 = the one given (or the first free for -1), or -1."""
+        cpu = self.cpu
+        used = getattr(self, "traps", set())
+        want = cpu.d[0] & 0xFF
+        n = next((i for i in range(16) if i not in used), -1) if want == 0xFF else (want if want not in used else -1)
+        if n >= 0:
+            used.add(n)
+        self.traps = used
+        cpu.d[0] = n & 0xFFFFFFFF
+
+    def f_FreeTrap(self):  #vers 1
+        getattr(self, "traps", set()).discard(self.cpu.d[0] & 0xFF)
+
+    def f_StackSwap(self):  #vers 1
+        """Swap to the stack in the StackSwapStruct at A0 (and back); the return address moves with it."""
+        cpu, b = self.cpu, self.bus
+        sss = cpu.a[0]
+        t = b.r32(self.m.base + 276) or self.m.process
+        ret = cpu.pop32()
+        lower, upper, sp = b.r32(sss), b.r32(sss + 4), b.r32(sss + 8)
+        b.w32(sss, b.r32(t + 58))
+        b.w32(sss + 4, b.r32(t + 62))
+        b.w32(sss + 8, cpu.a[7])
+        b.w32(t + 58, lower)
+        b.w32(t + 62, upper)
+        cpu.a[7] = sp
+        cpu.push32(ret)
+
+    # ---- interrupts ----
+    def f_SetIntVector(self):  #vers 1
+        vecs = getattr(self, "int_vectors", {})
+        n = self.cpu.d[0] & 0xF
+        old = vecs.get(n, 0)
+        vecs[n] = self.cpu.a[1]
+        self.int_vectors = vecs
+        self.cpu.d[0] = old
+
+    def f_Cause(self):  #vers 1
+        """Run a software interrupt's code now (A1 = is_Data, A5 = is_Code)."""
+        b = self.bus
+        node = self.cpu.a[1]
+        code = b.r32(node + 18)
+        if code:
+            self.call(code, a={1: b.r32(node + 14), 5: code, 6: self.m.base})
+
+    def f_ObtainQuickVector(self):  #vers 1
+        self.cpu.d[0] = 0                                # no quick interrupt vectors
+
+    # ---- lists, structures, libraries ----
+    def f_NewMinList(self):  #vers 1
+        self.new_list(self.cpu.a[0])
+
+    def f_AllocAbs(self):  #vers 1
+        """Allocate D0 bytes at the address in A1; D0 = the address or 0 if that memory is in use."""
+        cpu = self.cpu
+        start, size = cpu.a[1] & ~7, (cpu.d[0] + (cpu.a[1] & 7) + 7) & ~7
+        end = start + size
+        for i, (s, e) in enumerate(self.free_list):
+            if s <= start and end <= e:
+                parts = [(s, start)] if s < start else []
+                parts += [(end, e)] if end < e else []
+                self.free_list[i:i + 1] = parts
+                cpu.d[0] = cpu.a[1]
+                return
+        cpu.d[0] = 0
+
+    def init_struct(self, table: int, mem: int, size: int) -> None:  #vers 1
+        """exec InitStruct: clear size bytes at mem, then run the command bytes at table."""
+        b = self.bus
+        for i in range(0, size & ~1):
+            b.w8(mem + i, 0)
+        p, dest = table, mem
+        while True:
+            cmd = b.r8(p)
+            if cmd == 0:
+                break
+            p += 1
+            kind, width, count = cmd >> 6, (cmd >> 4) & 3, (cmd & 15) + 1
+            if kind == 2:
+                dest = mem + b.r8(p)
+                p += 1
+            elif kind == 3:
+                dest = mem + (b.r8(p) << 16 | b.r8(p + 1) << 8 | b.r8(p + 2))
+                p += 3
+            n = {0: 4, 1: 2, 2: 1}.get(width, 1)
+            if n > 1 and p & 1:
+                p += 1                                   # words and longs in the table sit on even addresses
+            rd = {4: b.r32, 2: b.r16, 1: b.r8}[n]
+            wr = {4: b.w32, 2: b.w16, 1: b.w8}[n]
+            if kind == 1:                                # one value repeated
+                v = rd(p)
+                p += n
+                for _ in range(count):
+                    wr(dest, v)
+                    dest += n
+            else:
+                for _ in range(count):
+                    wr(dest, rd(p))
+                    p += n
+                    dest += n
+            if p & 1:
+                p += 1
+
+    def f_InitStruct(self):  #vers 1
+        cpu = self.cpu
+        self.init_struct(cpu.a[1], cpu.a[2], cpu.d[0] & 0xFFFF)
+
+    def make_functions(self, target: int, funcs: int, base: int) -> int:  #vers 1
+        """JMP table below target from an array of word offsets (base given) or longs, ended by -1."""
+        b = self.bus
+        n = 0
+        while True:
+            if base:
+                off = b.r16(funcs + 2 * n)
+                if off == 0xFFFF:
+                    break
+                addr = (base + (off - 0x10000 if off & 0x8000 else off)) & 0xFFFFFFFF
+            else:
+                addr = b.r32(funcs + 4 * n)
+                if addr == 0xFFFFFFFF:
+                    break
+            slot = target - 6 * (n + 1)
+            b.w16(slot, 0x4EF9)
+            b.w32(slot + 2, addr)
+            n += 1
+        return n * 6
+
+    def f_MakeFunctions(self):  #vers 1
+        cpu = self.cpu
+        cpu.d[0] = self.make_functions(cpu.a[0], cpu.a[1], cpu.a[2])
+
+    def make_library(self, vectors: int, structure: int, init: int, size: int, seglist: int) -> int:  #vers 1
+        """exec MakeLibrary; returns the library base (or what its init routine returns)."""
+        b = self.bus
+        n = 0
+        if b.r16(vectors) == 0xFFFF:
+            while b.r16(vectors + 2 + 2 * n) != 0xFFFF:
+                n += 1
+            funcs, rel = vectors + 2, vectors
+        else:
+            while b.r32(vectors + 4 * n) != 0xFFFFFFFF:
+                n += 1
+            funcs, rel = vectors, 0
+        neg = (n * 6 + 3) & ~3
+        blk = self.alloc(neg + size)
+        base = blk + neg
+        self.make_functions(base, funcs, rel)
+        b.w16(base + 16, neg)
+        b.w16(base + 18, size)
+        if structure:
+            self.init_struct(structure, base, 0)
+        if init:
+            return self.call(init, d={0: base}, a={0: seglist, 6: self.m.base})
+        return base
+
+    def f_MakeLibrary(self):  #vers 1
+        cpu = self.cpu
+        cpu.d[0] = self.make_library(cpu.a[0], cpu.a[1], cpu.a[2], cpu.d[0], cpu.d[1])
+
+    def f_InitResident(self):  #vers 1
+        """Initialise a ROM tag: AUTOINIT tables build and add a library or device; else call its init."""
+        cpu, b = self.cpu, self.bus
+        rt, seg = cpu.a[1], cpu.d[1]
+        init = b.r32(rt + 22)
+        cpu.d[0] = 0
+        if not init:
+            return
+        if b.r8(rt + 10) & 0x80:
+            size, vec, struct_, fn = b.r32(init), b.r32(init + 4), b.r32(init + 8), b.r32(init + 12)
+            base = self.make_library(vec, struct_, fn, size, seg)
+            if base:
+                kind = b.r8(rt + 12)
+                if kind in (9, 3):                       # NT_LIBRARY, NT_DEVICE
+                    self._add_lib(base, 350 if kind == 3 else 378)
+            cpu.d[0] = base
+        else:
+            cpu.d[0] = self.call(init, d={0: 0}, a={0: seg, 6: self.m.base})
+
+    def _add_lib(self, base: int, list_off: int) -> None:  #vers 1
+        """Put a library (378) or device (350) on its ExecBase list and make it openable by name."""
+        cpu = self.cpu
+        save = (cpu.a[0], cpu.a[1])
+        cpu.a[0], cpu.a[1] = self.m.base + list_off, base
+        self.f_AddTail()
+        cpu.a[0], cpu.a[1] = save
+        nm = self.bus.r32(base + 10)
+        if nm and list_off == 378:
+            name = self.cstr(nm).lower()
+            self.m.libs[name[:-8] if name.endswith(".library") else name] = base
+
+    def f_AddLibrary(self):  #vers 1
+        self._add_lib(self.cpu.a[1], 378)
+
+    def f_AddDevice(self):  #vers 1
+        self._add_lib(self.cpu.a[1], 350)
+
+    def f_RemLibrary(self):  #vers 1
+        base = self.cpu.a[1]
+        self.f_Remove()
+        for k, v in list(self.m.libs.items()):
+            if v == base:
+                del self.m.libs[k]
+        self.cpu.d[0] = 0
+
+    def f_RemDevice(self):  #vers 1
+        self.f_Remove()
+        self.cpu.d[0] = 0
+
     def f_OpenResource(self):  #vers 1
         """Find a resource in ExecBase's ResourceList; none are made yet, so unknown ones give 0, as on a bare Amiga."""
         name = self.cstr(self.cpu.a[1]) if self.cpu.a[1] else ""
@@ -384,8 +733,10 @@ class Exec(Devices):
     f_Disable = f_Forbid
     f_Enable = f_Permit
 
-    def f_ReleaseSemaphore(self):  #vers 1
-        pass
+    def f_ReleaseSemaphore(self):  #vers 2
+        self._release(self.cpu.a[0])
+
+    f_ReleaseSemaphoreShared = f_ReleaseSemaphore
 
     # ---- lists ----
     def f_AddHead(self):  #vers 1
@@ -725,19 +1076,85 @@ class Exec(Devices):
                 del pool[i]
                 break
 
-    def f_InitSemaphore(self):  #vers 1
-        a = self.cpu.a[0]
-        for i in range(0, 46, 2):
-            self.bus.w16(a + i, 0)
-        self.bus.w16(a + 14, 0xFFFF)
+    # ---- semaphores: one task runs at a time here, so obtaining always succeeds; counts and owner are kept ----
+    def _init_semaphore(self, sem: int) -> None:  #vers 1
+        """SignalSemaphore: NestCount 14, WaitQueue 16, MultipleLink 28, Owner 40, QueueCount 44 (-1 = free)."""
+        b = self.bus
+        for i in range(14, 46, 2):
+            b.w16(sem + i, 0)
+        b.w8(sem + 8, 15)                                # NT_SIGNALSEM
+        b.w32(sem + 16, sem + 20)                        # empty MinList: head -> &tail, tailpred -> &head
+        b.w32(sem + 24, sem + 16)
+        b.w16(sem + 44, 0xFFFF)
 
-    def f_ObtainSemaphore(self):  #vers 1
-        pass
+    def _obtain(self, sem: int) -> None:  #vers 1
+        b = self.bus
+        b.w16(sem + 14, (b.r16(sem + 14) + 1) & 0xFFFF)
+        b.w16(sem + 44, (b.r16(sem + 44) + 1) & 0xFFFF)
+        b.w32(sem + 40, b.r32(self.m.base + 276) or self.m.process)
+
+    def _release(self, sem: int) -> None:  #vers 1
+        b = self.bus
+        if b.r16(sem + 44) == 0xFFFF:
+            return                                       # not held: nothing to release
+        n = (b.r16(sem + 14) - 1) & 0xFFFF
+        b.w16(sem + 14, n)
+        b.w16(sem + 44, (b.r16(sem + 44) - 1) & 0xFFFF)
+        if n == 0:
+            b.w32(sem + 40, 0)
+
+    def f_InitSemaphore(self):  #vers 2
+        self._init_semaphore(self.cpu.a[0])
+
+    def f_ObtainSemaphore(self):  #vers 2
+        self._obtain(self.cpu.a[0])
 
     f_ObtainSemaphoreShared = f_ObtainSemaphore
 
-    def f_AttemptSemaphore(self):  #vers 1
+    def f_AttemptSemaphore(self):  #vers 2
+        self._obtain(self.cpu.a[0])
         self.cpu.d[0] = 1
+
+    f_AttemptSemaphoreShared = f_AttemptSemaphore
+
+    def f_ObtainSemaphoreList(self):  #vers 1
+        """Obtain every semaphore on the list at A0."""
+        b = self.bus
+        n = b.r32(self.cpu.a[0])
+        while n and b.r32(n):
+            self._obtain(n)
+            n = b.r32(n)
+
+    def f_ReleaseSemaphoreList(self):  #vers 1
+        b = self.bus
+        n = b.r32(self.cpu.a[0])
+        while n and b.r32(n):
+            self._release(n)
+            n = b.r32(n)
+
+    def f_AddSemaphore(self):  #vers 1
+        """Initialise a named semaphore and put it on ExecBase's SemaphoreList."""
+        cpu = self.cpu
+        sem = cpu.a[1]
+        self._init_semaphore(sem)
+        cpu.a[0], cpu.a[1] = self.m.base + 532, sem
+        self.f_AddTail()
+
+    def f_RemSemaphore(self):  #vers 1
+        self.f_Remove()
+
+    def f_FindSemaphore(self):  #vers 1
+        """Public semaphore by name (A1) on ExecBase's SemaphoreList; D0 = it or 0."""
+        cpu, b = self.cpu, self.bus
+        want = self.cstr(cpu.a[1]) if cpu.a[1] else ""
+        n = b.r32(self.m.base + 532)
+        cpu.d[0] = 0
+        while n and b.r32(n):
+            nm = b.r32(n + 10)
+            if nm and self.cstr(nm) == want:
+                cpu.d[0] = n
+                return
+            n = b.r32(n)
 
     def f_AddPort(self):  #vers 1
         cpu = self.cpu

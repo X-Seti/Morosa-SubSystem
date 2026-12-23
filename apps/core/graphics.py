@@ -1,4 +1,4 @@
-#this belongs in apps/core/graphics.py - Version: 3
+#this belongs in apps/core/graphics.py - Version: 4
 # X-Seti - November 17 2026 - Morosa - Morosa graphics.library.
 
 """
@@ -71,7 +71,10 @@ BMF_CLEAR = 2
 RP_SIZE = 100
 
 
-class Graphics:
+from apps.core.graphics_ops import GraphicsOps
+
+
+class Graphics(GraphicsOps):
     """graphics.library functions; f_<Name> reads registers from the CPU."""
 
     def __init__(self, machine):  #vers 1
@@ -590,8 +593,9 @@ class Graphics:
                 self._pal(cpu.a[0])[first + i] = tuple(b.r32(t + 4 + 12 * i + 4 * c) >> 24 for c in range(3))
             t += 4 + 12 * n
 
-    def palette_rgb(self, vp: int) -> dict:  #vers 1
-        return self._pal(vp)
+    def palette_rgb(self, vp: int) -> dict:  #vers 2
+        """Palette of a ViewPort, or of a ColorMap (GetRGB4 is given a ColorMap)."""
+        return self.cm_palette(vp) if vp in getattr(self, "cm_vp", {}) else self._pal(vp)
 
     def image_bytes(self, bm: int, vp: int = 0):  #vers 1
         """(width, height, BGRA bytes) of a bitmap with the viewport palette; fast path per byte."""

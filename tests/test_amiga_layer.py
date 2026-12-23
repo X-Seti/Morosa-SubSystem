@@ -274,6 +274,106 @@ class OsLayer(unittest.TestCase):
         self.assertEqual(m.library_path("foo"), os.path.join(d, "libs", "foo.library"))
 
 
+class GraphicsOps(unittest.TestCase):
+    def _rp(self, m, w=64, h=16, depth=2):
+        it = m.owners["intuition"]
+        scr = it._screen(w, h, depth, "T")
+        return m.bus.r32(scr + 88), scr + 84
+
+    def test_chunky_round_trip_and_blit(self):
+        m = _machine()
+        b, g, c = m.bus, m.owners["graphics"], m.cpu
+        bm, rp = self._rp(m)
+        pens = bytes([0, 1, 2, 3] * 4)
+        arr = m.exec.alloc(16)
+        b.ram[arr:arr + 16] = pens
+        c.a[0], c.a[2], c.d[0], c.d[1], c.d[2] = rp, arr, 3, 2, 16
+        g.f_WritePixelLine8()
+        c.a[0], c.d[0], c.d[1], c.d[2] = bm, 3, 2, bm                         # BltBitMap: copy the row to (20, 5)
+        c.a[1], c.d[2], c.d[3], c.d[4], c.d[5], c.d[6], c.d[7] = bm, 20, 5, 16, 1, 0xC0, 0xFF
+        c.a[0] = bm
+        g.f_BltBitMap()
+        out = m.exec.alloc(16)
+        c.a[0], c.a[2], c.d[0], c.d[1], c.d[2] = rp, out, 20, 5, 16
+        g.f_ReadPixelLine8()
+        self.assertEqual(bytes(b.ram[out:out + 16]), pens)
+
+    def test_template_draws_apen(self):
+        m = _machine()
+        b, g, c = m.bus, m.owners["graphics"], m.cpu
+        bm, rp = self._rp(m)
+        b.w8(rp + 25, 3)                                 # APen 3, JAM1
+        tpl = m.exec.alloc(4)
+        b.w16(tpl, 0xA000)                               # pixels 0 and 2 set
+        c.a[0], c.d[0], c.d[1], c.a[1], c.d[2], c.d[3], c.d[4], c.d[5] = tpl, 0, 2, rp, 10, 4, 4, 1
+        g.f_BltTemplate()
+        self.assertEqual([g._get(bm, x, 4) for x in range(10, 14)], [3, 0, 3, 0])
+
+    def test_regions(self):
+        m = _machine()
+        b, g, c = m.bus, m.owners["graphics"], m.cpu
+        g.f_NewRegion()
+        reg = c.d[0]
+        r = m.exec.alloc(8)
+        for k, v in enumerate((0, 0, 9, 9)):
+            b.w16(r + 2 * k, v)
+        c.a[0], c.a[1] = reg, r
+        g.f_OrRectRegion()
+        for k, v in enumerate((5, 5, 20, 20)):
+            b.w16(r + 2 * k, v)
+        c.a[0], c.a[1] = reg, r
+        g.f_ClearRectRegion()
+        area = sum((x1 - x0 + 1) * (y1 - y0 + 1) for x0, y0, x1, y1 in g.regions[reg])
+        self.assertEqual(area, 100 - 25)
+        self.assertEqual([b.r16(reg + 2 * k) for k in range(4)], [0, 0, 9, 9])
+
+
+class ExecCalls(unittest.TestCase):
+    def test_initstruct_and_makelibrary(self):
+        m = _machine()
+        ex, b, c = m.exec, m.bus, m.cpu
+        table = ex.alloc(16)
+        b.ram[table:table + 8] = bytes([0xA0, 8, 9, 0, 0xA8, 0x0A, 0, 0])  # byte 9 at 8; long at 10
+        b.w32(table + 6, 0x12345678)
+        b.ram[table + 6:table + 10] = (0x12345678).to_bytes(4, "big")
+        b.ram[table + 4:table + 6] = bytes([0x80 | 0x00, 10])                # long at offset 10
+        b.w8(table + 10, 0)
+        mem = ex.alloc(32)
+        ex.init_struct(table, mem, 32)
+        self.assertEqual(b.r8(mem + 8), 9)
+        self.assertEqual(b.r32(mem + 10), 0x12345678)
+        vec = ex.alloc(12)
+        for i, v in enumerate((0x1000, 0x2000, 0xFFFFFFFF)):
+            b.w32(vec + 4 * i, v)
+        base = ex.make_library(vec, 0, 0, 40, 0)
+        self.assertEqual((b.r16(base - 6), b.r32(base - 4), b.r32(base - 10)), (0x4EF9, 0x1000, 0x2000))
+        self.assertEqual(b.r16(base + 16), 12)
+
+    def test_semaphores_and_residents(self):
+        m = _machine()
+        ex, b, c = m.exec, m.bus, m.cpu
+        sem, nm = ex.alloc(46), ex.alloc(16)
+        ex.put_cstr(nm, "my.sem")
+        b.w32(sem + 10, nm)
+        c.a[1] = sem
+        ex.f_AddSemaphore()
+        name = ex.alloc(16)
+        ex.put_cstr(name, "my.sem")
+        c.a[1] = name
+        ex.f_FindSemaphore()
+        self.assertEqual(c.d[0], sem)
+        c.a[0] = sem
+        ex.f_ObtainSemaphore()
+        self.assertEqual(b.r16(sem + 14), 1)
+        ex.f_ReleaseSemaphore()
+        self.assertEqual((b.r16(sem + 14), b.r16(sem + 44)), (0, 0xFFFF))
+        ex.put_cstr(name, "graphics.library")
+        c.a[1] = name
+        ex.f_FindResident()
+        self.assertEqual(b.r16(c.d[0]), 0x4AFC)
+        self.assertEqual(b.r32(m.base + 300) != 0, True)
+
+
 class RomFonts(unittest.TestCase):
     def test_find_topaz_in_rom(self):
         import struct

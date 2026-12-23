@@ -1,5 +1,10 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - xSysInfo 0.12 runs on the Amiga layer (OS 3.2, A1200, Alice / Lisa, chip and fast RAM shown).
+- Dec 23 2026 - exec: semaphores (Find / Add / Rem, shared, lists; nest count and owner kept), ROM modules (ResModules, FindResident), InitStruct, MakeFunctions, MakeLibrary, InitResident, Add / Rem Library and Device, AllocAbs, StackSwap, Cause, SetSR, SetTaskPri, SetExcept, Alloc / FreeTrap, memory handlers, Alert, ColdReboot and more.
+- Dec 23 2026 - expansion.library (apps/core/expansion.py): board list for FindConfigDev, ConfigDev calls; empty until boards are added.
+- Dec 23 2026 - graphics (apps/core/graphics_ops.py): BltBitMap, BltBitMapRastPort, ClipBlit, BltMaskBitMapRastPort, BltTemplate, BltPattern with minterms; ScrollRaster; WritePixelArray8 / Line8, WriteChunkyPixels and reads; area fills, ellipses, PolyDraw, Flood; colour maps and pens (GetRGB32, ObtainPen, ObtainBestPenA, FindColor); TextExtent, TextFit, ClearEOL, ClearScreen; Set / GetRPAttrsA; regions. Screens' ViewPorts now have a ColorMap.
+- Dec 23 2026 - Fixed: ExecBase+300 (ResModules) was set up as a list, writing junk into KickMemPtr and KickTagPtr.
 - Dec 23 2026 - Text uses the real topaz from your own Kickstart ROM (the profiles' ROMs, then the ROM folder; MOROSA_ROM picks one). Nothing is copied into Morosa; without a ROM the 8x8 fallback font is used.
 - Dec 23 2026 - [X] on a program's own screen window always ends the program: it is asked to close first, then stopped after 1.5 seconds if it's still running (SysInfo has no close gadget).
 - Dec 23 2026 - Ctrl+C in the terminal stops the program cleanly (was a Qt abort, core dumped); exit code 130.

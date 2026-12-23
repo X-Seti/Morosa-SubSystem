@@ -40,6 +40,7 @@ from apps.methods.bus import Bus
 from apps.core.devices import Timer
 from apps.core.doslib import Dos
 from apps.core.exec import Exec, Unimplemented
+from apps.core.expansion import Expansion
 from apps.core.graphics import Graphics
 from apps.core.icon import Icon
 from apps.core.intuition import Intuition
@@ -101,6 +102,7 @@ class Machine:
         self._guru()
         self.util = Util(self)
         self.owners["utility"] = self.util
+        self.owners["expansion"] = Expansion(self)
         self.owners["timer"] = Timer(self)
         self.owners["graphics"] = Graphics(self)
         self.owners["intuition"] = Intuition(self)
@@ -121,6 +123,7 @@ class Machine:
         for name in ROM_LIBRARIES:                   # as in a Kickstart ROM: in LibList before anyone opens them
             if name not in self.libs:
                 self.add_library(name, 47)
+        self.exec.make_residents(["exec"] + list(ROM_LIBRARIES))
 
     # ---- setup ----
     def _guru(self) -> None:  #vers 2
@@ -141,14 +144,14 @@ class Machine:
         for v in range(2, 64):
             self.bus.w32(v * 4, a)
 
-    def _execbase(self) -> None:  #vers 2
+    def _execbase(self) -> None:  #vers 3
         b, w = self.base, self.bus
         w.w32(b + 62, 0x200000)                      # MaxLocMem: top of chip RAM
         w.w32(b + 78, w.size - 0x1000)                # MaxExtMem: top of fast RAM
         w.w16(b + 296, _ATTN.get(self.model, 0) | (0x30 if self.cpu.fpu else 0) | (0x40 if self.model >= 68040 and self.cpu.fpu else 0))
         w.w8(b + 530, 50)
         w.w8(b + 531, 50)
-        for off in (300, 350, 378, 392, 406, 420):
+        for off in (336, 350, 378, 392, 406, 420, 532):    # ResourceList ... SemaphoreList (300 is ResModules)
             self.exec.new_list(b + off)
         self.exec.make_mem_list(b)
 
