@@ -10,6 +10,8 @@ one is made from the ROMs found next to the ROMs the saved profiles use.
 """
 
 ##Methods list -
+# _clean
+# _ext_version
 # disc_image
 # find_roms
 # is_disc
@@ -116,12 +118,28 @@ def _ks_version(data: bytes):
     return int.from_bytes(data[12:14], "big"), int.from_bytes(data[14:16], "big")
 
 
-def find_roms(kind: str, folders: list) -> tuple:  #vers 1
+def _clean(low: str) -> int:
+    """Lower for patched, hacked or overdumped ROM files: they are a last choice."""
+    return -sum(t in low for t in ("[h", "[o", "[b", "[m", "[t", "relokick", "hyperion", "beta"))
+
+
+def _ext_version(low: str) -> float:
+    """The extended ROM's version from its name (v2.3, v2.07, rev 40.60 ...), 0 when there is none."""
+    import re
+    for m in re.finditer(r"(?:v|rev\s*)(\d+\.\d+)", low):
+        return float(m.group(1))
+    return 0.0
+
+
+def find_roms(kind: str, folders: list) -> tuple:  #vers 2
     """(kickstart, extended) ROM files for a CD32 or CDTV from the folders; '' for what's missing.
-    CD32: Kickstart 40.60 and the CD32 extended ROM, or the 1 MB combined ROM (Kickstart '' then).
-    CDTV: Kickstart 1.3 (34.5) and a CDTV extended ROM (the newest version found)."""
-    ks = ext = combined = ""
-    ext_rank = -1.0
+    CD32: Kickstart 40.60 and the 512K CD32 extended ROM, or the 1 MB combined ROM (then extended '').
+    CDTV: Kickstart 1.3 (34.5) and a 256K CDTV extended ROM, 1.x or 2.x (the CDTV-CR's 3.x and
+    later AmigaOS ROMs are not for a CDTV); clean dumps before patched ones, the newest version first."""
+    ks = []                                              # (score, path)
+    ext = []
+    combined = ""
+    tag = kind.lower()
     for d in folders:
         if not os.path.isdir(d):
             continue
@@ -131,32 +149,25 @@ def find_roms(kind: str, folders: list) -> tuple:  #vers 1
             if not low.endswith((".rom", ".bin")) or not os.path.isfile(p):
                 continue
             size = os.path.getsize(p)
-            if kind == "CD32" and size == 0x100000 and "cd32" in low and not combined:
+            if kind == "CD32" and size == 0x100000 and "cd32" in low and _clean(low) == 0 and not combined:
                 combined = p
                 continue
-            if size not in (0x40000, 0x80000):
-                continue
             with open(p, "rb") as fh:
-                head = fh.read(16)
-            v = _ks_version(head) if head[:2] in (b"\x11\x11", b"\x11\x14") else None
-            tag = "cd32" if kind == "CD32" else "cdtv"
-            if tag in low and ("ext" in low or "kickstart extended" in low):
-                rank = 0.0
-                for part in low.replace("(", " ").replace(")", " ").split():
-                    part = part.lstrip("v").rstrip("k")
-                    try:
-                        rank = max(rank, float(part)) if float(part) < 100 else rank
-                    except ValueError:
-                        pass
-                if rank > ext_rank:
-                    ext, ext_rank = p, rank
+                v = _ks_version(fh.read(16))
+            if tag in low and "ext" in low:
+                ver = _ext_version(low)
+                ok = size == 0x80000 if kind == "CD32" else (size == 0x40000 and 1.0 <= ver < 3.0
+                                                             and "cdtv-cr" not in low)
+                if ok:
+                    ext.append(((_clean(low), ver), p))
                 continue
-            if not ks and v is not None and size == 0x80000:
-                if (kind == "CD32" and v == (40, 60)) or (kind == "CDTV" and v == (34, 5)):
-                    ks = p
-    if kind == "CD32" and combined and not (ks and ext):
+            if size == 0x80000 and v == ((40, 60) if kind == "CD32" else (34, 5)):
+                ks.append(((_clean(low), tag in low, "a500" in low), p))
+    ks_best = max(ks)[1] if ks else ""
+    ext_best = max(ext)[1] if ext else ""
+    if kind == "CD32" and combined and not (ks_best and ext_best):
         return combined, ""
-    return ks, ext
+    return ks_best, ext_best
 
 
 def _rom_folders() -> list:
