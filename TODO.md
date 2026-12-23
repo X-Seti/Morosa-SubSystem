@@ -35,7 +35,12 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
      entry in an "Amiga" menu folder, icon converted from the program's .info.
 3. AppIcons and the tray: programs that add AppIcons / AppMenuItems show them in the system tray.
 4. Desktop widget for the Amiga layer: Plasma 6 widget first, then a MATE panel applet and a GNOME Shell
-   extension, a tray icon for anything else. Shows chip and fast memory free / total (Exec.mem_stats),
+   extension, a tray icon for anything else.
+   DONE Dec 23 (Plasma 6, desktop/plasma/org.xseti.morosa, installed by morosa-run --install): every running
+   machine (booted disks) with pause / reset / close, Show FPS, chip and fast memory, DF0-DF3 with previous /
+   next / eject / insert, Launch a disk when none runs. It reads morosa-run --status-json every 2 s.
+   Still to do: Amiga-layer programs (morosa-run PROGRAM) in the list, shared drives, HDFs, controllers,
+   virtual drivers, MATE / GNOME versions (they can use the same morosa-run --status-json). Shows chip and fast memory free / total (Exec.mem_stats),
    the virtual chipset, running Amiga programs, shared drives (Linux folders mounted as Amiga volumes,
    free space, reads and writes). Buttons: start, reset, pause, close.
    Disk images: mount and eject ADF floppies (DF0-DF3) and HDF hard drives from the widget, by drag and drop
@@ -47,8 +52,8 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    Controllers: lists USB and Bluetooth pads, which Amiga port each is on, and lets you swap or remap them.
    Show FPS switch: turns the F12 frame counter on in every Morosa window (same flag as morosa-run --fps).
    Disk swapping in a running machine: DONE Dec 23 for Dolphin and morosa-run (apps/methods/disk_control.py,
-   socket $XDG_RUNTIME_DIR/morosa/machine-PID.sock: insert, eject, swap, status). Still to do: the widget's
-   drive list with the same buttons (it uses disk_control.send / machines). Shift+F12 / Ctrl+Shift+F12 in the game window: done.
+   socket $XDG_RUNTIME_DIR/morosa/machine-PID.sock: insert, eject, swap, status). The widget's drive list: done.
+   Shift+F12 / Ctrl+Shift+F12 in the game window: done.
 5. Programs and games that open their own screen: done for intuition screens (apps/gui/screen_view.py,
    F11 / Alt+Enter full screen). Next: programs that take over the hardware (games) through the full chipset.
    Hardware takeover plan (Dec 23, from Turrican 2 AGA's AmigaDOS version: Forbid, LoadView(NULL), then chips):

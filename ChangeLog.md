@@ -1,5 +1,6 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - Plasma 6 widget 'Morosa Amiga' (desktop/plasma/org.xseti.morosa): running machines with pause, reset, close, Show FPS, chip / fast memory and the drives (previous, next, eject, insert), Launch a disk when none runs. morosa-run --install installs it to ~/.local/share/plasma/plasmoids; --uninstall removes it.
 - Dec 23 2026 - Control a running machine from outside: morosa-run --pause, --reset, --close, --show-fps on|off|toggle, --pid N, and --status-json (every running machine with its drives, swapper, pause, FPS and free chip / fast memory read from the Amiga's own memory list). The FPS counter in machine windows has its own switch.
 - Dec 23 2026 - Shift+F12 in a machine window puts the next disk of the set in DF0:, Ctrl+Shift+F12 the previous one.
 - Dec 23 2026 - Disk swapping in a running machine: Dolphin's Amiga menu on a disk has Insert in the running Amiga (DF0: / DF1:), Swap to the next disk and Eject DF0:; morosa-run --insert, --swap (--prev), --eject, --disks (--unit N). A booted machine listens on $XDG_RUNTIME_DIR/morosa/machine-PID.sock (apps/methods/disk_control.py); the game window shows each change. A disk change takes the old disk out for half a second, as on a real drive. --insert with no machine running boots the disk.

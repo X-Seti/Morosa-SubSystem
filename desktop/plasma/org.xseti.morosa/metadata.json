@@ -1,0 +1,19 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "X-Seti"
+            }
+        ],
+        "Category": "System Information",
+        "Description": "Control running Morosa Amiga machines: disks, pause, reset, FPS and memory",
+        "Icon": "media-floppy",
+        "Id": "org.xseti.morosa",
+        "License": "GPL-3.0+",
+        "Name": "Morosa Amiga",
+        "Version": "1",
+        "Website": "https://github.com/X-Seti/Morosa-SubSystem"
+    },
+    "KPackageStructure": "Plasma/Applet",
+    "X-Plasma-API-Minimum-Version": "6.0"
+}

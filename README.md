@@ -19,6 +19,10 @@ While it runs, `morosa-run --swap` puts the next disk of the set in DF0: (`--pre
 Dolphin's Amiga menu on a disk has the same entries, and in the game window Shift+F12 is the next disk
 (Ctrl+Shift+F12 the previous one).
 
+The **Morosa Amiga** Plasma widget (installed by `morosa-run --install`; right-click the panel or desktop,
+Add Widgets) shows each running machine: pause, reset, close, the FPS counter, chip and fast memory, and the
+drives with previous / next disk, eject and insert. With nothing running it offers to launch a disk.
+
 `morosa-run --install` makes Amiga programs open with Morosa from the file manager and adds Dolphin's right-click
 Amiga submenu for programs and disks (no sudo needed);
 `morosa-run --uninstall` removes it. `morosa-run --binfmt` shows how to run them straight from a terminal.

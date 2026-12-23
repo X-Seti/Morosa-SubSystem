@@ -1,4 +1,4 @@
-#this belongs in apps/methods/amiga_filetype.py - Version: 6
+#this belongs in apps/methods/amiga_filetype.py - Version: 7
 # X-Seti - December 22 2026 - Morosa - Amiga program file type for the Linux desktop.
 
 """
@@ -23,6 +23,7 @@ import time
 
 HUNK_HEADER = b"\x00\x00\x03\xf3"
 MIME_TYPE = "application/x-amiga-executable"
+WIDGET_ID = "org.xseti.morosa"
 LIBRARY_ENDINGS = (".library", ".device", ".resource", ".datatype", ".gadget", ".image", ".class", ".font")
 
 MIME_XML = """<?xml version="1.0" encoding="UTF-8"?>
@@ -174,7 +175,7 @@ def is_amiga_program(path: str) -> bool:  #vers 1
     return kind(path) == "program"
 
 
-def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 5
+def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 6
     """Register the file type for this user; returns lines describing what was done."""
     data = _data_home()
     done = []
@@ -199,6 +200,12 @@ def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 5
             f.write(text.format(exe=exe, icon=icon or "application-x-executable"))
         os.chmod(mp, 0o755)
     done.append(f"Dolphin right-click 'Amiga' menu -> {menu_dir}")
+    widget = os.path.join(os.path.dirname(os.path.realpath(exe)), "desktop", "plasma", WIDGET_ID)
+    if os.path.isdir(widget):                      # the Plasma widget: Add Widgets -> "Morosa Amiga"
+        dest = os.path.join(data, "plasma", "plasmoids", WIDGET_ID)
+        shutil.rmtree(dest, ignore_errors=True)
+        shutil.copytree(widget, dest)
+        done.append(f"Plasma widget 'Morosa Amiga' -> {dest}")
     bin_dir = os.path.expanduser("~/.local/bin")
     os.makedirs(bin_dir, exist_ok=True)
     link = os.path.join(bin_dir, "morosa-run")
@@ -245,7 +252,7 @@ def restart_dolphin(run=subprocess.run, sleep=time.sleep) -> list:  #vers 1
     return done
 
 
-def uninstall(run=subprocess.run) -> list:  #vers 3
+def uninstall(run=subprocess.run) -> list:  #vers 4
     data = _data_home()
     done = []
     for p in (os.path.join(data, "mime", "packages", "morosa-amiga.xml"),
@@ -256,6 +263,10 @@ def uninstall(run=subprocess.run) -> list:  #vers 3
         if os.path.lexists(p):
             os.remove(p)
             done.append(f"Removed {p}")
+    widget = os.path.join(data, "plasma", "plasmoids", WIDGET_ID)
+    if os.path.isdir(widget):
+        shutil.rmtree(widget, ignore_errors=True)
+        done.append(f"Removed {widget}")
     for cmd in (["update-mime-database", os.path.join(data, "mime")],
                 ["update-desktop-database", os.path.join(data, "applications")]):
         if shutil.which(cmd[0]):
