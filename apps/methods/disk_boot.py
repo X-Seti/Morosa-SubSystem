@@ -52,7 +52,7 @@ def _disk_info(name: str):
     return key, num, tags
 
 
-def disk_set(path: str) -> list:  #vers 2
+def disk_set(path: str) -> list:  #vers 3
     """The disks of the set the given disk belongs to, in disk order (Disk 1 first). When a folder holds
     several versions of a disk (cracks, trainers, [a] alternates) the one whose tags are closest to the
     given disk's is used. A disk with no disk number is a set of one."""
@@ -68,6 +68,11 @@ def disk_set(path: str) -> list:  #vers 2
             continue
         info = _disk_info(f)
         if info is None or info[0] != key or info[1] == num:
+            continue
+        try:
+            if os.path.getsize(os.path.join(folder, f)) == 0:   # an empty file is no use as a disk
+                continue
+        except OSError:
             continue
         score = 2 * len(tags & info[2]) - len(tags ^ info[2])
         if info[1] not in best or (score, -len(f), f) > (best[info[1]][0], -len(best[info[1]][1]), best[info[1]][1]):

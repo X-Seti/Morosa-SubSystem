@@ -1,5 +1,6 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - Disk sets understand TOSEC names ((Disk 1 of 4)(A), tags before or after the disk number, [a] / trainer versions), Disk01 / _Disk2 / BestWB1 / TURRI2_1 style names, and come in disk order, so Next always goes to the following disk. When a folder holds several versions of a disk, the one with the closest tags is used; empty (0 byte) files are skipped, and inserting one says it is empty.
 - Dec 23 2026 - Plasma 6 widget 'Morosa Amiga' (desktop/plasma/org.xseti.morosa): running machines with pause, reset, close, Show FPS, chip / fast memory and the drives (previous, next, eject, insert), Launch a disk when none runs. morosa-run --install installs it to ~/.local/share/plasma/plasmoids; --uninstall removes it.
 - Dec 23 2026 - Control a running machine from outside: morosa-run --pause, --reset, --close, --show-fps on|off|toggle, --pid N, and --status-json (every running machine with its drives, swapper, pause, FPS and free chip / fast memory read from the Amiga's own memory list). The FPS counter in machine windows has its own switch.
 - Dec 23 2026 - Shift+F12 in a machine window puts the next disk of the set in DF0:, Ctrl+Shift+F12 the previous one.

@@ -69,10 +69,12 @@ def sock_dir() -> str:  #vers 1
     return d
 
 
-def read_disk(path: str) -> bytes:  #vers 1
+def read_disk(path: str) -> bytes:  #vers 2
     """The disk image; .adz (gzip) is unpacked."""
     with open(path, "rb") as f:
         data = f.read()
+    if not data:
+        raise ValueError(f"{os.path.basename(path)} is empty (0 bytes), so there is no disk in it")
     return gzip.decompress(data) if data[:2] == b"\x1f\x8b" else data
 
 
