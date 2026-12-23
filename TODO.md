@@ -17,6 +17,7 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    - Test material on the EXODos drive (Amiga/): Harddrives/Workbench and Shellsys (real AmigaOS installs:
      C: commands, Libs:, disk Fonts: to load with OpenDiskFont), Tools and Saved Arcs (Dopus5, IconLib,
      OctaMED), Roms (check the full machine with the rebuilt C core), WB-Archive (Workbench disks).
+     Games and disks also in lha_lhz/Commodore Amiga, Amiga CD32 and Commodore CDTV (links to ~/Desktop/Speccy/, git-ignored).
    - Still missing: layers.library, BOOPSI / classes, requesters, menus, gels and sprites, custom Views
      (LoadView), algorithmic font styles, dos notify / ExAll and more (see the missing-call list in tests).
    - xSysInfo runs (Dec 23).
