@@ -1,4 +1,4 @@
-#this belongs in apps/core/devices.py - Version: 2
+#this belongs in apps/core/devices.py - Version: 3
 # X-Seti - November 17 2026 - Morosa - Morosa Devices.
 
 """
@@ -201,12 +201,32 @@ ECLOCK = 709379                                    # PAL E-clock, ticks a second
 class Timer:
     """timer.device library functions."""
 
-    def __init__(self, machine):  #vers 1
+    def __init__(self, machine):  #vers 2
         self.cpu = machine.cpu
         self.bus = machine.bus
+        self.machine = machine                       # its exec keeps the E-clock's correction
 
     def _now(self) -> float:  #vers 1
         return time.time()
+
+    def _cpu_now(self) -> float:  #vers 3
+        """The E-clock's time: the computer's clock less the time the window and the rest of the desktop
+        took between CPU slices (the machine thread waiting for Python's lock), so a program timing its
+        own work sees only the time it ran, as on a real Amiga."""
+        x = self.machine.exec
+        core = getattr(self.cpu, "core", None)
+        if getattr(x, "in_slice", False) and not getattr(x, "waited", False):
+            if hasattr(core, "cycles_run") and getattr(x, "rate_now", None):
+                # inside a CPU slice: its start plus the cycles run so far, as the slice's end will count them
+                v = x.vstart + core.cycles_run() / x.rate_now + x.hook_cpu
+            else:                                       # a core built before cycles_run: its CPU time so far
+                v = x.vstart + max(0.0, time.thread_time() - x.slice_cpu0 - x.hook_cpu)
+        else:
+            v = time.time() - getattr(x, "stolen", 0.0)
+        last = getattr(x, "vlast", 0.0)
+        v = max(v, last + 1e-7)                         # always moves on, however short the work
+        x.vlast = v
+        return v
 
     def _tv(self, a: int) -> int:  #vers 1
         return self.bus.r32(a) * 1000000 + self.bus.r32(a + 4)
@@ -232,9 +252,9 @@ class Timer:
         self.bus.w32(self.cpu.a[0], int(t) - AMIGA_EPOCH)
         self.bus.w32(self.cpu.a[0] + 4, int(t % 1 * 1e6))
 
-    def f_ReadEClock(self):  #vers 2
+    def f_ReadEClock(self):  #vers 3
         """64-bit E-clock count in the EClockVal at A0; D0 = ticks a second (PAL 709379)."""
-        t = int(self._now() * ECLOCK)
+        t = int(self._cpu_now() * ECLOCK)
         a = self.cpu.a[0]
         self.bus.w32(a, (t >> 32) & 0xFFFFFFFF)
         self.bus.w32(a + 4, t & 0xFFFFFFFF)

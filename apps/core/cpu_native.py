@@ -1,4 +1,4 @@
-#this belongs in apps/core/cpu_native.py - Version: 1
+#this belongs in apps/core/cpu_native.py - Version: 3
 # X-Seti - December 23 2026 - Morosa - OS layer CPU on the Musashi C core.
 
 """
@@ -11,6 +11,7 @@ through the bus hooks.
 
 ##Methods list -
 # NativeCPU
+# core_rate
 # NativeCPU._illegal
 # NativeCPU._read
 # NativeCPU._write
@@ -104,6 +105,32 @@ class HookTable(dict):
     def __setitem__(self, addr, fn):
         super().__setitem__(addr, fn)
         self.bus.w16(addr, ILLEGAL)
+
+
+_RATE = {}
+
+
+def core_rate(model: int = 68020) -> float:  #vers 1
+    """68000 cycles a second this computer's C core runs plain code at (cached): a separate small core
+    runs a short arithmetic loop a few times, the best run counts. The OS layer's E-clock times running
+    programs by it, so the same code always takes the same E-clock time."""
+    if model in _RATE:
+        return _RATE[model]
+    import time
+    ram = bytearray(0x10000)
+    # moveq #0,d0 / loop: addq.l #1,d0 / move.l d0,d2 / lsl.l #2,d2 / add.l d2,d3 / bra.s loop
+    ram[0x1000:0x100C] = bytes.fromhex("7000528024 00E58AD68260F6".replace(" ", ""))
+    core = musashi_ext.Core(model, memoryview(ram), lambda *a: 0, lambda *a: None)
+    best = 0.0
+    for _ in range(5):
+        core.reset(0x1000, 0x8000)
+        t = time.thread_time()
+        used = core.execute(2_000_000)
+        spent = time.thread_time() - t
+        if spent > 0:
+            best = max(best, used / spent)
+    _RATE[model] = best or 500_000_000.0
+    return _RATE[model]
 
 
 class NativeCPU:
@@ -254,7 +281,8 @@ class NativeCPU:
         self.core.reset(pc, sp)
         self._stopped = False
 
-    def step(self) -> None:  #vers 1
-        """Run a slice of instructions (it ends early at a stop address or when a hook stops the CPU)."""
+    def step(self) -> int:  #vers 2
+        """Run a slice of instructions (it ends early at a stop address or when a hook stops the CPU);
+        returns the 68000 cycles it ran."""
         self.steps += 1
-        self.core.execute(SLICE)
+        return self.core.execute(SLICE)

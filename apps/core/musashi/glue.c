@@ -1,4 +1,4 @@
-/* this belongs in apps/core/musashi/glue.c - Version: 7 */
+/* this belongs in apps/core/musashi/glue.c - Version: 8 */
 /* X-Seti - Nov 21 2026 - Morosa-SubSystem - Python binding for the Musashi 68k core. */
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
@@ -376,6 +376,13 @@ static PyObject *core_end_timeslice(Core *self, PyObject *noargs)
     Py_RETURN_NONE;
 }
 
+/* Cycles run so far in the current execute() slice: the E-clock reads it from inside the slice. */
+static PyObject *core_cycles_run(Core *self, PyObject *noargs)
+{
+    activate(self);
+    return PyLong_FromLong(m68k_cycles_run());
+}
+
 static PyObject *core_execute(Core *self, PyObject *args)
 {
     int cycles, used, total = 0;
@@ -553,6 +560,7 @@ static PyMethodDef core_methods[] = {
     {"execute", (PyCFunction)core_execute, METH_VARARGS, "execute(cycles) -> cycles used"},
     {"set_illg", (PyCFunction)core_set_illg, METH_O, "callable(pc) for ILLEGAL (4AFC); True = handled"},
     {"end_timeslice", (PyCFunction)core_end_timeslice, METH_NOARGS, "stop execute() after this instruction"},
+    {"cycles_run", (PyCFunction)core_cycles_run, METH_NOARGS, "cycles run so far in the current execute()"},
     {"reg", (PyCFunction)core_get_reg, METH_VARARGS, "reg(n)"},
     {"set_reg", (PyCFunction)core_set_reg, METH_VARARGS, "set_reg(n, v)"},
     {NULL}
