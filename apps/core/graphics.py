@@ -1,4 +1,4 @@
-#this belongs in apps/core/graphics.py - Version: 4
+#this belongs in apps/core/graphics.py - Version: 5
 # X-Seti - November 17 2026 - Morosa - Morosa graphics.library.
 
 """
@@ -72,6 +72,11 @@ RP_SIZE = 100
 
 
 from apps.core.graphics_ops import GraphicsOps
+
+try:
+    from apps.core import video_ext as _video                  # built with build_musashi.py
+except ImportError:
+    _video = None
 
 
 class Graphics(GraphicsOps):
@@ -230,13 +235,13 @@ class Graphics(GraphicsOps):
         s = lambda v: v - (1 << 32) if v >> 31 else v
         cpu.d[0] = self._get(bm, s(cpu.d[0]), s(cpu.d[1])) if bm else 0xFFFFFFFF
 
-    def _fill(self, rp: int, x0: int, y0: int, x1: int, y1: int, pen: int, mode: int) -> None:  #vers 1
+    def _fill(self, rp: int, x0: int, y0: int, x1: int, y1: int, pen: int, mode: int) -> None:  #vers 2
+        """Fill a rectangle in one pen (JAM1 / JAM2 set it, COMPLEMENT inverts), as one template draw."""
         bm, fg, bg, _, mask = self._rp(rp)
-        if not bm:
+        if not bm or x1 < x0 or y1 < y0:
             return
-        for y in range(max(y0, 0), y1 + 1):
-            for x in range(max(x0, 0), x1 + 1):
-                self._put(bm, x, y, pen, mask, mode)
+        w, h = x1 - x0 + 1, y1 - y0 + 1
+        self._draw_template(bm, mask, [(1 << w) - 1] * h, x0, y0, w, h, pen, pen, COMPLEMENT if mode == COMPLEMENT else JAM1)
 
     def f_RectFill(self):  #vers 1
         cpu = self.cpu
@@ -355,7 +360,7 @@ class Graphics(GraphicsOps):
         f = self.bus.r32(cpu.a[1] + 52) or self._font(8)
         cpu.d[0] = self._text_width(f, cpu.a[0], cpu.d[0] & 0xFFFF)
 
-    def f_Text(self):  #vers 2
+    def f_Text(self):  #vers 3
         cpu, b = self.cpu, self.bus
         rp, s, n = cpu.a[1], cpu.a[0], cpu.d[0]
         if not b.r32(rp + 52):
@@ -382,26 +387,13 @@ class Graphics(GraphicsOps):
                         self._put(bm, px, py, fg if mode & INVERSVID else bg, mask)
         b.w16(rp + 36, (x + n * gs.width) & 0xFFFF)
 
-    def _font_text(self, rp, f, s, n, bm, fg, bg, mode, mask, x, top) -> None:  #vers 1
-        """Draw n characters with a TextFont's own bitmap (tf_CharData, tf_CharLoc, spacing and kerning)."""
-        b = self.bus
-        data, modulo, ysize = b.r32(f + 34), b.r16(f + 38), b.r16(f + 20)
-        rows = [bytes(b.ram[data + r * modulo:data + (r + 1) * modulo]) for r in range(ysize)]
-        draw = mode & 3
-        for i in range(n):
-            off, width, kern, space = self._char(f, b.r8(s + i))
-            cx = x + kern
-            if draw == JAM2:                                    # background box for the whole advance
-                for ry in range(ysize):
-                    for dx in range(max(space, width)):
-                        self._put(bm, x + dx, top + ry, fg if mode & INVERSVID else bg, mask)
-            for ry, row in enumerate(rows):
-                for k in range(width):
-                    bit = off + k
-                    if bit >> 3 < len(row) and row[bit >> 3] & (0x80 >> (bit & 7)):
-                        self._put(bm, cx + k, top + ry, bg if mode & INVERSVID else fg, mask, draw)
-            x += kern + space
-        b.w16(rp + 36, x & 0xFFFF)
+    def _font_text(self, rp, f, s, n, bm, fg, bg, mode, mask, x, top) -> None:  #vers 2
+        """Draw n characters with a TextFont's own glyph data, the whole string as one template."""
+        rows, width, advance = self._string_template(f, s, n)
+        if mode & INVERSVID:
+            fg, bg = bg, fg
+        self._draw_template(bm, mask, rows, x, top, width, len(rows), fg, bg, mode & 3)
+        self.bus.w16(rp + 36, (x + advance) & 0xFFFF)
 
     # ---- bitmaps ----
     def f_InitBitMap(self):  #vers 1
@@ -597,7 +589,7 @@ class Graphics(GraphicsOps):
         """Palette of a ViewPort, or of a ColorMap (GetRGB4 is given a ColorMap)."""
         return self.cm_palette(vp) if vp in getattr(self, "cm_vp", {}) else self._pal(vp)
 
-    def image_bytes(self, bm: int, vp: int = 0):  #vers 1
+    def image_bytes(self, bm: int, vp: int = 0):  #vers 2
         """(width, height, BGRA bytes) of a bitmap with the viewport palette; fast path per byte."""
         bpr, rows, depth, planes = self._bm(bm)
         pal = self._pal(vp)
@@ -606,6 +598,8 @@ class Graphics(GraphicsOps):
         for p in range(256):
             c = pal.get(p) or ((0, 0, 0), (255, 255, 255))[p] if p < 2 else pal.get(p) or ((p * 255 // max(1, n - 1)) & 255,) * 3
             lut.append(bytes((c[2], c[1], c[0], 255)))
+        if _video is not None and hasattr(_video, "planar_bgra"):       # C: the whole bitmap in one call
+            return bpr * 8, rows, _video.planar_bgra(self.bus.ram, planes, bpr, rows, b"".join(lut))
         bits = [[v >> (7 - k) & 1 for k in range(8)] for v in range(256)]
         ram, out = self.bus.ram, bytearray()
         for y in range(rows):

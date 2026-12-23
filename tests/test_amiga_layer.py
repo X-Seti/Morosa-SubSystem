@@ -405,6 +405,47 @@ class DosBits(unittest.TestCase):
         self.assertEqual(m.bus.r32(m.process + 152), m.dos.cur)
 
 
+class TimerRequests(unittest.TestCase):
+    def test_sendio_delay_is_asynchronous(self):
+        m = _machine()
+        ex, b, c = m.exec, m.bus, m.cpu
+        port = ex.alloc(34)
+        ex.new_list(port + 20)
+        b.w8(port + 15, 5)                               # signal bit 5
+        b.w32(port + 16, m.process)
+        io = ex.alloc(40)
+        b.w32(io + 14, port)
+        name = ex.alloc(16)
+        ex.put_cstr(name, "timer.device")
+        c.a[0], c.a[1], c.d[0], c.d[1] = name, io, 1, 0
+        ex.f_OpenDevice()
+        b.w16(io + 28, 9)                                # TR_ADDREQUEST, 0.2 seconds
+        b.w32(io + 32, 0)
+        b.w32(io + 36, 200000)
+        t0 = time.time()
+        c.a[1] = io
+        ex.f_SendIO()
+        self.assertLess(time.time() - t0, 0.05)         # returns at once
+        c.a[1] = io
+        ex.f_CheckIO()
+        self.assertEqual(c.d[0], 0)                      # still running
+        c.a[1] = io
+        ex.f_WaitIO()
+        self.assertGreaterEqual(time.time() - t0, 0.19)
+        c.a[1] = io
+        ex.f_CheckIO()
+        self.assertEqual(c.d[0], io)
+        self.assertTrue(b.r32(m.process + 26) & (1 << 5))   # the port's signal was set
+
+    def test_eclock(self):
+        m = _machine()
+        tv = m.exec.alloc(8)
+        m.cpu.a[0] = tv
+        m.owners["timer"].f_ReadEClock()
+        self.assertEqual(m.cpu.d[0], 709379)
+        self.assertEqual(m.bus.r32(m.base + 568), 709379)
+
+
 class RomFonts(unittest.TestCase):
     def test_find_topaz_in_rom(self):
         import struct

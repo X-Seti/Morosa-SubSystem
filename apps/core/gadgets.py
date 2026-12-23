@@ -163,7 +163,9 @@ class Gadgets:
                 self._gcall("Text", a={1: rp, 0: text}, d={0: len(self.ex.cstr(text))})
             it = b.r32(it + 16)
 
-    def draw_image(self, rp: int, img: int, x: int, y: int) -> None:  #vers 1
+    def draw_image(self, rp: int, img: int, x: int, y: int) -> None:  #vers 2
+        """Image planes go onto the bitplanes PlanePick names, whole rows at a time; the other planes get
+        PlaneOnOff's bits."""
         b, gfx = self.bus, self.m.owners["graphics"]
         bm = b.r32(rp + 4)
         seen = set()
@@ -176,21 +178,21 @@ class Gadgets:
             w, h, data = b.r16(img + 4), b.r16(img + 6), b.r32(img + 10)
             pick, onoff = b.r8(img + 14), b.r8(img + 15)
             words = (w + 15) >> 4
-            plane_size = words * 2 * h
+            stride = words * 2
             src = 0
-            planes = []
-            for p in range(8):
-                if pick >> p & 1 and src < depth:
-                    planes.append((p, data + src * plane_size))
+            for p, plane in enumerate(gfx._plane_ptrs(bm)):
+                if plane in (0, 0xFFFFFFFF) or w <= 0:
+                    continue
+                if pick >> p & 1 and src < depth and data:
+                    base = data + src * stride * h
+                    rows = [int.from_bytes(b.ram[base + r * stride:base + (r + 1) * stride], "big") >> (stride * 8 - w)
+                            for r in range(h)]
                     src += 1
-            for yy in range(h):
-                for xx in range(w):
-                    pen = onoff & ~pick
-                    off = yy * words * 2 + (xx >> 3)
-                    for p, base in planes:
-                        if b.r8(base + off) & (0x80 >> (xx & 7)):
-                            pen |= 1 << p
-                    gfx._put(bm, ix + xx, iy + yy, pen)
+                elif not pick >> p & 1:
+                    rows = [((1 << w) - 1) if onoff >> p & 1 else 0] * h
+                else:
+                    continue
+                gfx._put_rows(bm, plane, ix, iy, w, rows)
             img = b.r32(img + 16)
 
     def _draw_gadget(self, win: int, g: int) -> None:  #vers 2

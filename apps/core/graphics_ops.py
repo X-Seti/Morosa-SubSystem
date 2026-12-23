@@ -17,6 +17,9 @@ plane at a time, so a blit is a few integer operations per row rather than one c
 # GraphicsOps._row
 # GraphicsOps._set_row
 # GraphicsOps._template
+# GraphicsOps._draw_template
+# GraphicsOps._string_template
+# GraphicsOps._put_rows
 # GraphicsOps._write_chunky
 # GraphicsOps._areas
 # GraphicsOps._nearest
@@ -85,6 +88,13 @@ plane at a time, so a blit is a few integer operations per row rather than one c
 # GraphicsOps.f_XorRegionRegion
 
 JAM1, JAM2, COMPLEMENT, INVERSVID = 0, 1, 2, 4
+
+try:
+    from apps.core import video_ext as _video                  # C drawing, built with build_musashi.py
+    if not hasattr(_video, "plane_template"):
+        _video = None
+except ImportError:
+    _video = None
 AREAOUTLINE = 0x8
 COLORMAP_SIZE = 52
 # RastPort tags (graphics/rpattr.h)
@@ -227,20 +237,32 @@ class GraphicsOps:
         rows = (lambda r: self._row(mask, mod, r, 0, w)) if mask else (lambda r: (1 << w) - 1)
         self._template(rp, rows, x0, y0, w, h)
 
-    def _template(self, rp: int, rows, dx: int, dy: int, w: int, h: int) -> None:  #vers 1
-        b = self.bus
+    def _template(self, rp: int, rows, dx: int, dy: int, w: int, h: int) -> None:  #vers 2
+        """Template rows (a function of the row number) drawn with the RastPort's pens and mode."""
         bm, fg, bg, mode, mask = self._rp(rp)
+        if mode & INVERSVID:
+            fg, bg = bg, fg
+        self._draw_template(bm, mask, [rows(r) for r in range(max(h, 0))], dx, dy, w, h, fg, bg, mode & 3)
+
+    def _draw_template(self, bm, mask, tpl, dx, dy, w, h, fg, bg, mode) -> None:  #vers 1
+        """Draw one-bit rows (ints, leftmost pixel highest) into a bitmap: JAM1 sets bits in fg, JAM2 also
+        clears to bg, COMPLEMENT inverts. In C (video_ext.plane_template) when built, else row by row."""
+        b = self.bus
         if not bm or w <= 0 or h <= 0:
             return
         bpr, nrows = b.r16(bm), b.r16(bm + 2)
-        if mode & INVERSVID:
-            fg, bg = bg, fg
         planes = self._plane_ptrs(bm)
+        if _video is not None:
+            tbpr = (w + 7) >> 3
+            pad = tbpr * 8 - w
+            data = b"".join(((t & ((1 << w) - 1)) << pad).to_bytes(tbpr, "big") for t in tpl)
+            _video.plane_template(b.ram, planes, bpr, nrows, data, tbpr, dx, dy, w, h, fg, bg, mode, mask)
+            return
         for r in range(h):
             y = dy + r
             if not 0 <= y < nrows:
                 continue
-            tt, x, ww = rows(r), dx, w
+            tt, x, ww = tpl[r], dx, w
             if x < 0:                                    # left edge: drop the first -x pixels
                 ww += x
                 if ww <= 0:
@@ -257,13 +279,54 @@ class GraphicsOps:
                 if not mask >> i & 1:
                     continue
                 cur = self._row(pl, bpr, y, x, ww)
-                if mode & 3 == COMPLEMENT:
+                if mode == COMPLEMENT:
                     new = cur ^ tt
-                elif mode & 3 == JAM2:
+                elif mode == JAM2:
                     new = (tt if fg >> i & 1 else 0) | ((~tt & full) if bg >> i & 1 else 0)
                 else:
                     new = (cur & ~tt & full) | (tt if fg >> i & 1 else 0)
                 self._set_row(pl, bpr, y, x, ww, new)
+
+    def _string_template(self, f: int, s: int, n: int):  #vers 1
+        """(rows, width, advance) of n characters at s in TextFont f, from its glyph data."""
+        b = self.bus
+        h, data, mod = b.r16(f + 20), b.r32(f + 34), b.r16(f + 38)
+        items, x = [], 0
+        for i in range(n):
+            off, w, kern, space = self._char(f, b.r8(s + i))
+            items.append((x + kern, off, w))
+            x += kern + space
+        width = max([x] + [p + w for p, _o, w in items])
+        rows = []
+        for r in range(h):
+            fr = int.from_bytes(b.ram[data + r * mod:data + (r + 1) * mod], "big")
+            total = mod * 8
+            v = 0
+            for p, off, w in items:
+                if w > 0 and p >= 0 and off + w <= total:
+                    v |= ((fr >> (total - off - w)) & ((1 << w) - 1)) << (width - p - w)
+            rows.append(v)
+        return rows, width, x
+
+    def _put_rows(self, bm: int, plane: int, x: int, y: int, w: int, rows: list) -> None:  #vers 1
+        """Write whole rows (ints, w bits) into one plane of a bitmap at (x, y), clipped to it."""
+        b = self.bus
+        bpr, nrows = b.r16(bm), b.r16(bm + 2)
+        for r, bits in enumerate(rows):
+            yy = y + r
+            if not 0 <= yy < nrows:
+                continue
+            xx, ww, v = x, w, bits
+            if xx < 0:
+                ww += xx
+                if ww <= 0:
+                    continue
+                v &= (1 << ww) - 1
+                xx = 0
+            cut = ww - min(ww, bpr * 8 - xx)
+            ww -= cut
+            if ww > 0:
+                self._set_row(plane, bpr, yy, xx, ww, v >> cut)
 
     def f_ScrollRaster(self):  #vers 1
         """Move the rectangle's contents by (-dx, -dy) and fill what opens up with the BPen."""

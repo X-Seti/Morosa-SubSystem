@@ -1,5 +1,8 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - Drawing in C: screen windows turn bitplanes into a picture in one C call (about 65x faster), and fills, text and BltTemplate draw through one C template routine (video.c 11: planar_bgra, plane_template). Images copy whole rows. Without the C module the fallback works on whole rows too. Rebuild: python3 build_musashi.py build_ext --inplace.
+- Dec 23 2026 - Timer requests sent with SendIO / BeginIO run in the background and are replied when due; CheckIO, WaitIO, AbortIO work. xSysInfo's speed test now measures (Dhrystones, MIPS, MFLOPS, memory speeds).
+- Dec 23 2026 - ReadEClock returns the PAL E-clock rate (709379, was 50) with a 64-bit count; ExecBase EClockFrequency is set.
 - Dec 23 2026 - Real AmigaOS C: commands run (tested from a Workbench install): Avail, Version, Date, Eval, Type, Search, Sort, MakeDir, Copy, Rename, Join, Delete, Filenote, Dir (in colour), List, Info, Status, CPU, Assign.
 - Dec 23 2026 - morosa-run: the program's current directory is where morosa-run was started (was SYS:). Amiga CSI codes become terminal escape codes; the console window strips them.
 - Dec 23 2026 - Ctrl+C: "Stopping..." then morosa-run ends within 2 seconds even if the program doesn't; a second Ctrl+C quits at once. [X] the same.

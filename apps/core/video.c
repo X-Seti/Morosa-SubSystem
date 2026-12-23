@@ -1,4 +1,4 @@
-/* this belongs in apps/core/video.c - Version: 10 */
+/* this belongs in apps/core/video.c - Version: 11 */
 /* X-Seti - Nov 21 2026 - Morosa-SubSystem - Native line renderer, copper, chunky-to-planar, blitter area and Paula tick. */
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
@@ -705,12 +705,119 @@ static PyObject *paula_tick(PyObject *self, PyObject *args)
     return Py_BuildValue("(dL)", due, irq);
 }
 
+/* ---- OS layer: planar bitmap to BGRA for the screen windows ---- */
+static PyObject *planar_bgra(PyObject *self, PyObject *args)
+{
+    Py_buffer ram, lut;
+    PyObject *planes;
+    int bpr, rows;
+    if (!PyArg_ParseTuple(args, "y*Oiiy*", &ram, &planes, &bpr, &rows, &lut))
+        return NULL;
+    Py_ssize_t np = PySequence_Size(planes);
+    unsigned long long off[8] = {0};
+    int depth = np < 8 ? (int)np : 8;
+    for (int i = 0; i < depth; i++) {
+        PyObject *o = PySequence_GetItem(planes, i);
+        off[i] = o ? PyLong_AsUnsignedLongLongMask(o) : 0;
+        Py_XDECREF(o);
+    }
+    if (bpr <= 0 || rows <= 0 || lut.len < 1024) {
+        PyBuffer_Release(&ram);
+        PyBuffer_Release(&lut);
+        return PyBytes_FromStringAndSize(NULL, 0);
+    }
+    PyObject *out = PyBytes_FromStringAndSize(NULL, (Py_ssize_t)bpr * 8 * rows * 4);
+    if (!out) {
+        PyBuffer_Release(&ram);
+        PyBuffer_Release(&lut);
+        return NULL;
+    }
+    uint32_t *dst = (uint32_t *)PyBytes_AS_STRING(out);
+    const uint8_t *mem = (const uint8_t *)ram.buf;
+    const uint32_t *pal = (const uint32_t *)lut.buf;
+    Py_ssize_t memlen = ram.len;
+    for (int y = 0; y < rows; y++) {
+        for (int xb = 0; xb < bpr; xb++) {
+            uint8_t v[8] = {0};
+            for (int i = 0; i < depth; i++) {
+                unsigned long long a = off[i] + (unsigned long long)y * bpr + xb;
+                v[i] = off[i] && a < (unsigned long long)memlen ? mem[a] : 0;
+            }
+            for (int k = 0; k < 8; k++) {
+                int pen = 0;
+                for (int i = 0; i < depth; i++)
+                    pen |= (v[i] >> (7 - k) & 1) << i;
+                *dst++ = pal[pen];
+            }
+        }
+    }
+    PyBuffer_Release(&ram);
+    PyBuffer_Release(&lut);
+    return out;
+}
+
+/* ---- OS layer: draw a one-bit template into bitplanes (fills, text, BltTemplate) ----
+   mode 0 JAM1: set bits get fg; 1 JAM2: set bits fg, clear bits bg; 2 COMPLEMENT: set bits invert. */
+static PyObject *plane_template(PyObject *self, PyObject *args)
+{
+    Py_buffer ram, tpl;
+    PyObject *planes;
+    int bpr, rows, tbpr, dx, dy, w, h, fg, bg, mode, mask;
+    if (!PyArg_ParseTuple(args, "w*Oiiy*iiiiiiiii", &ram, &planes, &bpr, &rows, &tpl, &tbpr,
+                          &dx, &dy, &w, &h, &fg, &bg, &mode, &mask))
+        return NULL;
+    unsigned long long off[8] = {0};
+    Py_ssize_t np = PySequence_Size(planes);
+    int depth = np < 8 ? (int)np : 8;
+    for (int i = 0; i < depth; i++) {
+        PyObject *o = PySequence_GetItem(planes, i);
+        off[i] = o ? PyLong_AsUnsignedLongLongMask(o) : 0;
+        Py_XDECREF(o);
+    }
+    uint8_t *mem = (uint8_t *)ram.buf;
+    const uint8_t *t = (const uint8_t *)tpl.buf;
+    unsigned long long memlen = (unsigned long long)ram.len;
+    int x0 = dx < 0 ? 0 : dx, x1 = dx + w > bpr * 8 ? bpr * 8 : dx + w;
+    for (int r = 0; r < h; r++) {
+        int y = dy + r;
+        if (y < 0 || y >= rows || (long long)(r + 1) * tbpr > tpl.len)
+            continue;
+        const uint8_t *trow = t + (Py_ssize_t)r * tbpr;
+        for (int x = x0; x < x1; x++) {
+            int tx = x - dx;
+            int on = trow[tx >> 3] >> (7 - (tx & 7)) & 1;
+            if (!on && mode != 1)
+                continue;
+            unsigned long long rowoff = (unsigned long long)y * bpr + (x >> 3);
+            uint8_t bit = 0x80 >> (x & 7);
+            for (int i = 0; i < depth; i++) {
+                if (!off[i] || off[i] == 0xFFFFFFFFull || !(mask >> i & 1))
+                    continue;
+                unsigned long long a = off[i] + rowoff;
+                if (a >= memlen)
+                    continue;
+                if (mode == 2)
+                    mem[a] ^= bit;
+                else if ((on ? fg : bg) >> i & 1)
+                    mem[a] |= bit;
+                else
+                    mem[a] &= (uint8_t)~bit;
+            }
+        }
+    }
+    PyBuffer_Release(&ram);
+    PyBuffer_Release(&tpl);
+    Py_RETURN_NONE;
+}
+
 static PyMethodDef methods[] = {
     {"paula_tick", paula_tick, METH_VARARGS, "paula_tick(chip, mask, states, clocks, due, per_sample, samples, maxs, gshift)"},
     {"blit_area", blit_area, METH_VARARGS, "blit_area(chip, mask, ...) runs a blitter area operation"},
     {"render_line", render_line, METH_VARARGS, "render_line(fb, row, planes, ..., dup) draws one raster row"},
     {"copper_run", copper_run, METH_VARARGS, "copper_run(...) runs one line of copper slots"},
     {"c2p", c2p, METH_VARARGS, "c2p(buf) chunky to planar"},
+    {"plane_template", plane_template, METH_VARARGS, "plane_template(ram, planes, bpr, rows, tpl, tbpr, dx, dy, w, h, fg, bg, mode, mask)"},
+    {"planar_bgra", planar_bgra, METH_VARARGS, "planar_bgra(ram, planes, bpr, rows, lut1024) -> BGRA bytes"},
     {NULL, NULL, 0, NULL}};
 
 static struct PyModuleDef mod = {PyModuleDef_HEAD_INIT, "video_ext", NULL, -1, methods};

@@ -31,6 +31,7 @@ Morosa Machine - memory, CPU, ExecBase, libraries and a process; runs hunk execu
 import json
 import os
 import queue
+import time
 
 from apps.core import hunk as morosa_hunk
 from apps.core.chips import Chips, WINDOW
@@ -151,6 +152,7 @@ class Machine:
         w.w16(b + 296, _ATTN.get(self.model, 0) | (0x30 if self.cpu.fpu else 0) | (0x40 if self.model >= 68040 and self.cpu.fpu else 0))
         w.w8(b + 530, 50)
         w.w8(b + 531, 50)
+        w.w32(b + 568, 709379)                       # ex_EClockFrequency (PAL)
         for off in (336, 350, 378, 392, 406, 420, 532):    # ResourceList ... SemaphoreList (300 is ResModules)
             self.exec.new_list(b + off)
         self.exec.make_mem_list(b)
@@ -330,17 +332,20 @@ class Machine:
     def find_task(self, name: str) -> int:  #vers 1
         return self.process if name == self.exec.cstr(self.bus.r32(self.process + 10)) else 0
 
-    def wait_signals(self, mask: int) -> int:  #vers 2
+    def wait_signals(self, mask: int) -> int:  #vers 3
         """Block until a signal in mask arrives; GUI events run here. 0 when nothing can arrive."""
         t = self.process
         while True:
+            self.exec.poll_timers()                      # timer requests that came due
             got = self.bus.r32(t + 26) & mask
             if got:
                 return got
             if self.abort:
                 raise Guru("stopped")
             try:
-                self.events.get(timeout=0.05)()
+                q = getattr(self.exec, "timer_queue", None)
+                wait = min(0.05, max(0.0005, min(d for d, _io in q) - time.time())) if q else 0.05
+                self.events.get(timeout=wait)()          # wake for GUI events or the next timer
             except queue.Empty:
                 if not self.live:
                     return 0
@@ -448,6 +453,8 @@ class Machine:
                     raise Guru("stopped")
                 if n & int_m == 0 and self.exec.int_servers:
                     self._interrupts()
+                if n & int_m == 0:
+                    self.exec.poll_timers()
                 if n & mem_m == 0:
                     self.exec.update_mem_list()
                 if n >= limit:
