@@ -1,4 +1,4 @@
-#this belongs in apps/methods/disk_boot.py - Version: 4
+#this belongs in apps/methods/disk_boot.py - Version: 5
 # X-Seti - December 23 2026 - Morosa - Boot an ADF in the full machine from the desktop.
 
 """
@@ -11,6 +11,7 @@ a ROM, else the first profile with a ROM.
 
 ##Methods list -
 # _disk_info
+# _first_disk
 # boot
 # disk_set
 # pick_profile
@@ -108,23 +109,55 @@ def set_disk_profile(name: str) -> None:  #vers 1
     config.CONFIG.write_text(json.dumps(d, indent=1), encoding="utf-8")
 
 
-def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 4
-    """Boot the disk in a machine window; returns when the window is closed."""
+def _first_disk(folder: str) -> str:
+    """Disk 1 of the floppies in an unpacked archive, '' when there are none."""
+    found = []
+    for root, _dirs, files in os.walk(folder):
+        found += [os.path.join(root, f) for f in files if f.lower().endswith(DISK_ENDINGS)]
+    if not found:
+        return ""
+    found.sort(key=lambda p: ((_disk_info(os.path.basename(p)) or ("", 1, set()))[1], p))
+    return found[0]
+
+
+def boot(path: str, profile_name: str = "", fps: bool = False, machine: str = "") -> int:  #vers 6
+    """Boot a floppy (with its set in the swapper), a CD32 / CDTV disc, or an archive holding either,
+    in a machine window; returns when the window is closed."""
     import sys
     from PyQt6.QtWidgets import QApplication, QMessageBox
-    from apps.methods import config
+    from apps.methods import config, cd_boot
     app = QApplication.instance() or QApplication(sys.argv[:1])
+    shown = os.path.basename(path)
+    path = os.path.abspath(path)
     try:
-        name, prof = pick_profile(profile_name)
+        cd = ""
+        if path.lower().endswith(cd_boot.ARCHIVE_ENDINGS):
+            folder = cd_boot.unpack(path)
+            try:
+                cd = cd_boot.disc_image(folder)
+            except ValueError:
+                path = _first_disk(folder)
+                if not path:
+                    raise ValueError(f"{shown} holds no Amiga disk (.adf / .adz) or CD image.")
+        elif cd_boot.is_disc(path):
+            cd = cd_boot.disc_image(path)
+        if cd:
+            name, prof = cd_boot.pick_cd_profile(machine or cd_boot.kind_for(shown), profile_name)
+        else:
+            name, prof = pick_profile(profile_name)
     except ValueError as e:
         print("morosa-run: " + str(e), file=sys.stderr)
         if not sys.stdout.isatty():
             QMessageBox.warning(None, "Morosa", str(e))
         return 2
-    path = os.path.abspath(path)
-    disks = disk_set(path)
     p = {**config.PROFILE_DEFAULT, **prof}
-    p["df"] = [path] + list(p["df"][1:])
+    if cd:
+        disks = []
+        p["hd"] = [cd] + [""] * (len(p["hd"]) - 1)        # the CD32 / CDTV drive
+        p["df"] = [""] * 4
+    else:
+        disks = disk_set(path)
+        p["df"] = [path] + list(p["df"][1:])
     p["swapper"] = disks
     try:
         m = config.build_machine(p)
@@ -139,7 +172,7 @@ def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 4
             "aspect": p.get("disp_aspect", 0), "scale": (0, 2, 3, 4)[p.get("disp_scale", 0)], "mouse": "magic"}
     w = MachineScreen(m, p.get("audio", True), p.get("status", True), p["joykeys"], p.get("trim", False),
                       p.get("snd_out", "qt"), view)
-    title = os.path.basename(path)
+    title = shown
     if len(disks) > 1:
         title += f" (+{len(disks) - 1} more in the swapper)"
     w.setWindowTitle(f"{title} - Morosa {p['preset']} ({name})")
@@ -171,7 +204,6 @@ def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 4
         app.aboutToQuit.connect(server.close)
     except OSError as e:
         print(f"morosa-run: disk swapping from outside is off ({e})", file=sys.stderr)
-    print(f"Booting {os.path.basename(path)} on '{name}' ({p['preset']}); {len(disks)} disk(s) in the swapper"
-          " (Shift+F12 next disk, Ctrl+Shift+F12 previous).",
-          file=sys.stderr)
+    print(f"Booting {shown} on '{name}' ({p['preset']})" + (f"; {len(disks)} disk(s) in the swapper"
+          " (Shift+F12 next disk, Ctrl+Shift+F12 previous)." if disks else "."), file=sys.stderr)
     return app.exec()

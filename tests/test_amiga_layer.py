@@ -639,5 +639,29 @@ class DiskSwap(unittest.TestCase):
         self.assertEqual(dc.machines(), [])
 
 
+class VaultFill(unittest.TestCase):
+    def test_fill(self):
+        import zipfile
+        from apps.methods import vault_fill
+        here, vault = tempfile.mkdtemp(), tempfile.mkdtemp()
+        disk = lambda n: bytes([n]) * 901120
+        with open(os.path.join(here, "Game (1991)(Pub)[cr X](Disk 1 of 3).adf"), "wb") as f:
+            f.write(disk(1))
+        open(os.path.join(here, "Game (1991)(Pub)(Disk 2 of 3)[cr X].adf"), "wb").close()      # empty
+        for n, tag in ((2, "[cr X]"), (2, "[cr Y]"), (3, "[cr X]")):
+            with zipfile.ZipFile(os.path.join(vault, f"Game - The Sub (1991)(Pub)(Disk {n} of 3){tag}.zip"), "w") as z:
+                z.writestr("disk.adf", disk(n if tag == "[cr X]" else 9))
+        dry = vault_fill.fill(here, [vault], apply=False)
+        self.assertTrue(all("would copy" in l for l in dry), dry)
+        out = vault_fill.fill(here, [vault])
+        self.assertEqual(len(out), 2, out)
+        with open(os.path.join(here, "Game (1991)(Pub)(Disk 2 of 3)[cr X].adf"), "rb") as f:
+            self.assertEqual(f.read(1), b"\x02")               # the [cr X] disk 2, not [cr Y]
+        from apps.methods.disk_boot import disk_set               # disk 3 joins the set under a matching name
+        got = disk_set(os.path.join(here, "Game (1991)(Pub)[cr X](Disk 1 of 3).adf"))
+        self.assertEqual(len(got), 3, got)
+        self.assertEqual(vault_fill.fill(here, [vault]), ["Every disk set in this folder is complete."])
+
+
 if __name__ == "__main__":
     unittest.main()

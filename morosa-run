@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#this belongs in root /morosa-run - Version: 5
+#this belongs in root /morosa-run - Version: 6
 # X-Seti - December 22 2026 - Morosa - Run one Amiga program on the Linux desktop.
 
 """
@@ -13,6 +13,12 @@ a tool like SysInfo) gets one resizable window, with F11 or Alt+Enter for full s
   morosa-run --binfmt                   show how to run Amiga programs straight from a terminal
   morosa-run --fps PROGRAM              show the frame rate in its windows (F12 toggles it any time)
   morosa-run DISK.adf                   boot a disk in the full machine (other disks of the set go in the swapper)
+  morosa-run GAME.iso / .cue / .ccd     boot a CD32 disc (CDTV when the name or folder says CDTV)
+  morosa-run --fill-from-vault FOLDER [--vault DIR]...  [--dry-run]
+                                        copy empty or missing disks of the folder's disk sets from your
+                                        games vault (the --vault folders are remembered for next time)
+  morosa-run --cd32 | --cdtv GAME.iso   boot the disc on that machine whatever its name says
+  morosa-run GAME.7z / .zip / .rar      unpack once (to ~/.cache/morosa/discs) and boot the disc or disks in it
   morosa-run --profile NAME DISK.adf    boot it on that machine profile; --choose-profile asks
   morosa-run --set-disk-profile         choose the machine disks boot on
   morosa-run --extract DISK.adf         copy the disk's files into a folder next to it
@@ -40,6 +46,7 @@ PROGDIR: is the program's folder, and the current folder is where morosa-run was
 # choose_profile
 # disk_command
 # extract_disk
+# fill_from_vault
 # install_disk
 # in_terminal
 # main
@@ -61,7 +68,7 @@ from apps.methods import amiga_filetype as ft
 def parse(argv: list) -> dict:  #vers 5
     """Options before the program name; everything after it goes to the program."""
     opts = {"cpu": 68020, "action": "run", "program": "", "args": [], "fps": False, "profile": "", "choose": False,
-            "unit": 0, "step": 1, "pid": 0, "fps_mode": ""}
+            "unit": 0, "step": 1, "pid": 0, "fps_mode": "", "machine": "", "vault": [], "dry_run": False}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -82,6 +89,16 @@ def parse(argv: list) -> dict:  #vers 5
         elif a == "--pid" and i + 1 < len(argv):
             i += 1
             opts["pid"] = int(argv[i])
+        elif a == "--fill-from-vault" and i + 1 < len(argv):
+            i += 1
+            opts["action"], opts["program"] = "fill", argv[i]
+        elif a == "--vault" and i + 1 < len(argv):
+            i += 1
+            opts["vault"].append(argv[i])
+        elif a == "--dry-run":
+            opts["dry_run"] = True
+        elif a in ("--cd32", "--cdtv"):
+            opts["machine"] = a[2:].upper()
         elif a == "--prev":
             opts["step"] = -1
         elif a == "--unit" and i + 1 < len(argv):
@@ -148,6 +165,8 @@ class Console:
 
 
 DISK_ENDINGS = (".adf", ".adz")
+# booted in the full machine: floppies, CD32 / CDTV discs, and archives holding either
+MACHINE_ENDINGS = DISK_ENDINGS + (".iso", ".cue", ".ccd", ".img", ".bin", ".7z", ".zip", ".rar")
 
 
 def choose_profile(remember: bool = False) -> str:  #vers 1
@@ -294,6 +313,32 @@ def disk_command(opts: dict, exe: str, tty: bool) -> int:  #vers 2
     return 0
 
 
+def fill_from_vault(opts: dict) -> int:  #vers 1
+    """--fill-from-vault FOLDER: fill empty and missing disks of the folder's sets from the vault."""
+    import json
+    from apps.methods import config, vault_fill
+    d = config._load()
+    vaults = [os.path.abspath(v) for v in opts["vault"]] or d.get("vault_dirs", [])
+    if not vaults:
+        print("morosa-run: say where your games vault is: --vault FOLDER (it is remembered)", file=sys.stderr)
+        return 2
+    missing = [v for v in vaults if not os.path.isdir(v)]
+    if missing:
+        print("morosa-run: vault folder not found (is the drive plugged in?): " + ", ".join(missing), file=sys.stderr)
+        return 1
+    if opts["vault"]:
+        d["vault_dirs"] = vaults
+        config.CONFIG.parent.mkdir(parents=True, exist_ok=True)
+        config.CONFIG.write_text(json.dumps(d, indent=1), encoding="utf-8")
+    if not os.path.isdir(opts["program"]):
+        print(f"morosa-run: {opts['program']}: not a folder", file=sys.stderr)
+        return 2
+    print("Looking through " + ", ".join(vaults) + " ...")
+    for line in vault_fill.fill(opts["program"], vaults, not opts["dry_run"]):
+        print(line)
+    return 0
+
+
 def main(argv: list) -> int:  #vers 5
     opts = parse(argv)
     exe = os.path.realpath(__file__)
@@ -322,16 +367,18 @@ def main(argv: list) -> int:  #vers 5
         return install_disk(opts["program"], tty)
     if opts["action"] in ("insert", "swap", "eject", "disks", "pause", "reset", "close", "show-fps", "status-json"):
         return disk_command(opts, exe, tty)
+    if opts["action"] == "fill":
+        return fill_from_vault(opts)
     if opts["action"] == "terminal":
         return in_terminal(exe, opts)
-    if opts["program"].lower().endswith(DISK_ENDINGS):    # a disk: boot it in the full machine
+    if opts["program"].lower().endswith(MACHINE_ENDINGS):    # a disk or disc: boot it in the full machine
         from apps.methods import disk_boot
         name = opts["profile"]
         if opts["choose"]:
             name = choose_profile()
             if not name:
                 return 1
-        return disk_boot.boot(os.path.abspath(opts["program"]), name, opts["fps"])
+        return disk_boot.boot(os.path.abspath(opts["program"]), name, opts["fps"], opts["machine"])
 
     path = os.path.abspath(opts["program"])
     name = os.path.basename(path)

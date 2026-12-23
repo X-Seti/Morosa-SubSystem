@@ -1,4 +1,4 @@
-#this belongs in apps/methods/amiga_filetype.py - Version: 7
+#this belongs in apps/methods/amiga_filetype.py - Version: 8
 # X-Seti - December 22 2026 - Morosa - Amiga program file type for the Linux desktop.
 
 """
@@ -156,7 +156,34 @@ Icon=utilities-terminal
 Exec={exe} --terminal %f
 """
 
-MENU_FILES = {"morosa-amiga-disk.desktop": MENU_DISK, "morosa-amiga-program.desktop": MENU_PROGRAM}
+# CD32 / CDTV discs, and archives that may hold a disc or Amiga disks
+MENU_DISC = """[Desktop Entry]
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/x-cd-image;application/x-cue;application/x-raw-disk-image;application/x-iso9660-image;application/x-7z-compressed;application/zip;application/vnd.rar;application/x-rar;
+Actions=launch;cd32;cdtv;
+X-KDE-Submenu=Amiga
+X-KDE-Priority=TopLevel
+Icon={icon}
+
+[Desktop Action launch]
+Name=Launch
+Icon=media-playback-start
+Exec={exe} %f
+
+[Desktop Action cd32]
+Name=Launch on a CD32
+Icon=media-optical
+Exec={exe} --cd32 %f
+
+[Desktop Action cdtv]
+Name=Launch on a CDTV
+Icon=media-optical
+Exec={exe} --cdtv %f
+"""
+
+MENU_FILES = {"morosa-amiga-disk.desktop": MENU_DISK, "morosa-amiga-program.desktop": MENU_PROGRAM,
+              "morosa-amiga-disc.desktop": MENU_DISC}
 
 
 def kind(path: str) -> str:  #vers 1

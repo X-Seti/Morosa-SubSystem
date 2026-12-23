@@ -80,7 +80,10 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
 - Kickstart 1.3 idles at STOP after chip setup; find missing interrupt or device.
 - NCR 53C710 datasheet for SCRIPTS engine; WD33C93 timing is unchecked.
 - Buster, Amber, Fat Gary timeouts, Gayle PCMCIA.
-- CD32/CDTV: CD audio, subcode, real boot discs untested; CDTV logo letters look doubled.
+- CD32/CDTV: CD audio, subcode untested; CDTV logo letters look doubled. Real discs: CDTV Turrican II reaches its intro (Dec 23);
+  Turrican2_AGA_CD32.iso (a home-made disc, AmigaGame.exe) stays black on CD32 - look at it.
+- IPF floppies (SPS / CAPS preservation images, keep the copy protection): need SPS's capsimg library, as Amiberry
+  and WinUAE use. Test set: EXODos vault Games-Vault/Amiga 500 - 2000/Amiga (ipf).
 - AGA sprite widths, BPLCON4 sprite banks.
 - ADF write-back to disk.
 - PowerPC 603e core (Cyberstorm PPC).
