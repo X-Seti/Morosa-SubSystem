@@ -94,7 +94,7 @@ class Disks(unittest.TestCase):
         for n in ("Game_Disk1.adf", "Game_Disk2.adf", "Game_Disk3.adf", "Other.adf"):
             open(os.path.join(d, n), "wb").close()
         got = [os.path.basename(p) for p in disk_boot.disk_set(os.path.join(d, "Game_Disk2.adf"))]
-        self.assertEqual(got, ["Game_Disk2.adf", "Game_Disk1.adf", "Game_Disk3.adf"])
+        self.assertEqual(got, ["Game_Disk1.adf", "Game_Disk2.adf", "Game_Disk3.adf"])
         self.assertEqual([os.path.basename(p) for p in disk_boot.disk_set(os.path.join(d, "Other.adf"))], ["Other.adf"])
 
     def test_options(self):

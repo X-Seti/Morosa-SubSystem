@@ -1,4 +1,4 @@
-#this belongs in apps/methods/disk_boot.py - Version: 3
+#this belongs in apps/methods/disk_boot.py - Version: 4
 # X-Seti - December 23 2026 - Morosa - Boot an ADF in the full machine from the desktop.
 
 """
@@ -10,6 +10,7 @@ a ROM, else the first profile with a ROM.
 """
 
 ##Methods list -
+# _disk_info
 # boot
 # disk_set
 # pick_profile
@@ -21,18 +22,57 @@ import re
 DISK_ENDINGS = (".adf", ".adz")
 
 
-def disk_set(path: str) -> list:  #vers 1
-    """The disk and its siblings from the same set, in disk order (the given disk first)."""
-    folder, name = os.path.split(os.path.abspath(path))
-    m = re.search(r"(?i)(disk[ _-]?)(\d+)", name)
-    if not m:
-        return [os.path.abspath(path)]
-    pattern = re.compile("^" + re.escape(name[:m.start(2)]) + r"\d+" + re.escape(name[m.end(2):]) + "$", re.I)
-    found = sorted((f for f in os.listdir(folder) if pattern.match(f)),
-                   key=lambda f: int(re.search(r"(?i)disk[ _-]?(\d+)", f).group(1)))
-    out = [os.path.join(folder, f) for f in found]
-    first = os.path.abspath(path)
-    return [first] + [p for p in out if p != first]
+# "(Disk 1 of 4)" (TOSEC), "Disk 1", "Disk01", "_DISK2", or a number just before the ending ("BestWB1", "TURRI2_1")
+_TOSEC = re.compile(r"(?i)\(disk\s*(\d+)\s*of\s*(\d+)[^)\]]*[)\]]")
+_WORD = re.compile(r"(?i)dis[ck][ _-]*0*(\d+)")
+_TAIL = re.compile(r"(?i)(?<![v.\d])(\d{1,2})(?=\.ad[fz]$)")
+
+
+def _disk_info(name: str):
+    """(set key, disk number, tags) for a disk file name, or None when it has no disk number.
+    The key leaves out the disk number, the disk's own label ("(A)", "(Intro)", "(Game)" after the number)
+    and the [tags], so the disks of one set match even when their tags differ or move about."""
+    m = _TOSEC.search(name)
+    total = ""
+    if m:
+        num, total = int(m.group(1)), m.group(2)
+        rest = name[m.end():]
+        rest = re.sub(r"^\s*\([^)]*\)", "", rest)         # the disk's own label
+        base = name[:m.start()] + " " + rest
+    else:
+        m = _WORD.search(name) or _TAIL.search(name)
+        if not m:
+            return None
+        num = int(m.group(1))
+        base = name[:m.start()] + " " + name[m.end():]
+    tags = set(t.lower() for t in re.findall(r"\[([^\]]*)\]", base))
+    key = re.sub(r"\[[^\]]*\]", "", base)
+    key = re.sub(r"\.ad[fz]$", "", key.strip(), flags=re.I)
+    key = re.sub(r"[^a-z0-9]+", " ", key.lower()).strip() + ("/" + total if total else "")
+    return key, num, tags
+
+
+def disk_set(path: str) -> list:  #vers 2
+    """The disks of the set the given disk belongs to, in disk order (Disk 1 first). When a folder holds
+    several versions of a disk (cracks, trainers, [a] alternates) the one whose tags are closest to the
+    given disk's is used. A disk with no disk number is a set of one."""
+    path = os.path.abspath(path)
+    folder, name = os.path.split(path)
+    mine = _disk_info(name)
+    if mine is None:
+        return [path]
+    key, num, tags = mine
+    best = {num: (10 ** 6, name)}
+    for f in os.listdir(folder):
+        if f == name or not f.lower().endswith(DISK_ENDINGS):
+            continue
+        info = _disk_info(f)
+        if info is None or info[0] != key or info[1] == num:
+            continue
+        score = 2 * len(tags & info[2]) - len(tags ^ info[2])
+        if info[1] not in best or (score, -len(f), f) > (best[info[1]][0], -len(best[info[1]][1]), best[info[1]][1]):
+            best[info[1]] = (score, f)
+    return [os.path.join(folder, best[n][1]) for n in sorted(best)]
 
 
 def pick_profile(name: str = "") -> tuple:  #vers 1
@@ -63,7 +103,7 @@ def set_disk_profile(name: str) -> None:  #vers 1
     config.CONFIG.write_text(json.dumps(d, indent=1), encoding="utf-8")
 
 
-def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 3
+def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 4
     """Boot the disk in a machine window; returns when the window is closed."""
     import sys
     from PyQt6.QtWidgets import QApplication, QMessageBox
@@ -76,9 +116,10 @@ def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 3
         if not sys.stdout.isatty():
             QMessageBox.warning(None, "Morosa", str(e))
         return 2
+    path = os.path.abspath(path)
     disks = disk_set(path)
     p = {**config.PROFILE_DEFAULT, **prof}
-    p["df"] = [disks[0]] + list(p["df"][1:])
+    p["df"] = [path] + list(p["df"][1:])
     p["swapper"] = disks
     try:
         m = config.build_machine(p)
@@ -93,7 +134,7 @@ def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 3
             "aspect": p.get("disp_aspect", 0), "scale": (0, 2, 3, 4)[p.get("disp_scale", 0)], "mouse": "magic"}
     w = MachineScreen(m, p.get("audio", True), p.get("status", True), p["joykeys"], p.get("trim", False),
                       p.get("snd_out", "qt"), view)
-    title = os.path.basename(disks[0])
+    title = os.path.basename(path)
     if len(disks) > 1:
         title += f" (+{len(disks) - 1} more in the swapper)"
     w.setWindowTitle(f"{title} - Morosa {p['preset']} ({name})")
@@ -125,7 +166,7 @@ def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 3
         app.aboutToQuit.connect(server.close)
     except OSError as e:
         print(f"morosa-run: disk swapping from outside is off ({e})", file=sys.stderr)
-    print(f"Booting {os.path.basename(disks[0])} on '{name}' ({p['preset']}); {len(disks)} disk(s) in the swapper"
+    print(f"Booting {os.path.basename(path)} on '{name}' ({p['preset']}); {len(disks)} disk(s) in the swapper"
           " (Shift+F12 next disk, Ctrl+Shift+F12 previous).",
           file=sys.stderr)
     return app.exec()
