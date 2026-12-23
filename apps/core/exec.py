@@ -957,13 +957,16 @@ class Exec(Devices):
             self.bus.w8(msg + 8, 7)
             self.f_AddTail()
 
-    def f_WaitPort(self):  #vers 2
+    def f_WaitPort(self):  #vers 3
         cpu = self.cpu
         port = cpu.a[0]
         b = self.bus
         while b.r32(port + 20) == port + 24:
-            if not self.m.wait_signals(1 << (b.r8(port + 15) & 31)):
+            got = self.m.wait_signals(1 << (b.r8(port + 15) & 31))
+            if not got:
                 raise Unimplemented("WaitPort on an empty port: no message source")
+            t = self.m.process                           # like Wait: the signal that woke us is used up
+            b.w32(t + 26, b.r32(t + 26) & ~got)
         cpu.d[0] = b.r32(port + 20)
 
     # ---- formatting ----

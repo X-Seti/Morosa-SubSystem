@@ -446,6 +446,27 @@ class TimerRequests(unittest.TestCase):
         self.assertEqual(m.bus.r32(m.base + 568), 709379)
 
 
+class Messages(unittest.TestCase):
+    def test_waitport_uses_up_the_signal(self):
+        """After one message, WaitPort must block for the next instead of spinning on the old signal."""
+        m = _machine()
+        it, b, c, ex = m.owners["intuition"], m.bus, m.cpu, m.exec
+        win = it._window(0, 0, 100, 50, "T", it._wb_screen(), 0x8, 0)
+        port = b.r32(win + 86)
+        it.post(win, 0x8, 0x68, 0, 0, 1, 1)
+        c.a[0] = port
+        ex.f_WaitPort()                                  # message waiting: returns at once
+        c.a[0] = port
+        ex.f_GetMsg()
+        m.events.put(lambda: it.post(win, 0x8, 0xE8, 0, 0, 2, 2))
+        m.live = True
+        c.a[0] = port
+        ex.f_WaitPort()                                  # must run the queued event to get the next message
+        self.assertEqual(b.r16(b.r32(port + 20) + 24), 0xE8)
+        sig = 1 << b.r8(port + 15)
+        self.assertEqual(b.r32(m.process + 26) & sig, 0)
+
+
 class RomFonts(unittest.TestCase):
     def test_find_topaz_in_rom(self):
         import struct
