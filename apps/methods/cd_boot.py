@@ -1,4 +1,4 @@
-#this belongs in apps/methods/cd_boot.py - Version: 2
+#this belongs in apps/methods/cd_boot.py - Version: 3
 # X-Seti - December 23 2026 - Morosa - Boot CD32 and CDTV discs from the desktop.
 
 """
@@ -17,6 +17,7 @@ one is made from the ROMs found next to the ROMs the saved profiles use.
 # is_disc
 # kind_for
 # make_profile
+# needs_fast
 # pick_cd_profile
 # unpack
 
@@ -98,6 +99,49 @@ def disc_image(path: str) -> str:  #vers 1
         if ext in found:
             return disc_image(found[ext])
     raise ValueError(f"No CD image (.cue, .ccd, .iso, .img or .bin) in {os.path.basename(path)}")
+
+
+def needs_fast(image: str) -> bool:  #vers 1
+    """True for discs that are floppy games put on CD: WHDLoad on the disc, or one Amiga program over
+    1.5 MB. They need Fast RAM; retail CD32 discs must run without it (many put graphics in any memory,
+    which only works when all memory is chip)."""
+    from apps.hardware import cdimage
+    try:
+        cd = cdimage.CDImage(image)
+    except (OSError, ValueError):
+        return False
+    try:
+        pvd = cd.read(16)
+        if not pvd or pvd[1:6] != b"CD001":
+            return False
+        todo = [(int.from_bytes(pvd[158:162], "little"), int.from_bytes(pvd[166:170], "little"), 0)]
+        seen = 0
+        while todo and seen < 64:
+            lba, size, depth = todo.pop()
+            seen += 1
+            data = b"".join(cd.read(lba + i) or b"" for i in range((size + 2047) // 2048))
+            o = 0
+            while o < len(data):
+                n = data[o]
+                if n == 0:
+                    o = (o // 2048 + 1) * 2048
+                    continue
+                rec = data[o:o + n]
+                o += n
+                name = rec[33:33 + rec[32]].split(b";")[0].decode("latin-1").lower()
+                at, length, isdir = int.from_bytes(rec[2:6], "little"), int.from_bytes(rec[10:14], "little"), rec[25] & 2
+                if name in ("\x00", "\x01"):
+                    continue
+                if isdir:
+                    if depth < 2:
+                        todo.append((at, length, depth + 1))
+                elif name.startswith("whdload"):
+                    return True
+                elif length > 1536 * 1024 and (cd.read(at) or b"")[:4] == b"\x00\x00\x03\xf3":
+                    return True
+        return False
+    finally:
+        cd.close()
 
 
 def kind_for(path: str) -> str:  #vers 1
@@ -185,7 +229,7 @@ def _rom_folders() -> list:
     return folders
 
 
-def make_profile(kind: str) -> dict:  #vers 2
+def make_profile(kind: str) -> dict:  #vers 3
     """A CD32 / CDTV profile from the ROMs found; ValueError saying what's missing."""
     from apps.methods import config
     ks, ext = find_roms(kind, _rom_folders())
@@ -200,8 +244,7 @@ def make_profile(kind: str) -> dict:  #vers 2
         raise ValueError(f"Found Kickstart 40.60 but no CD32 extended ROM. A CD32 needs {need}.")
     p = dict(config.PROFILE_DEFAULT)
     p.update({"preset": kind, "rom": ks, "ext_rom": ext})
-    if kind == "CD32":            # an SX-32 with 8 MB Fast RAM: retail discs don't mind, and the floppy games
-        p.update({"cart": "SX-32", "fast_mb": 8})    # put on CD (one big program) need more than 2 MB
+    if kind == "CD32":
         p["port1"] = "cd32"       # a CD32 pad in port 2
     return p
 

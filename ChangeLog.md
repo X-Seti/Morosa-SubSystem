@@ -1,7 +1,7 @@
 # Morosa ChangeLog
 
 - Dec 23 2026 - CD32 pad: port 2 of a CD32 holds a CD32 pad (protocol as WinUAE: pin 5 low, fire line clocks the 7 buttons out on pin 9). Red = Ctrl (fire), blue = Alt (fire 2), yellow = Shift, green = Z, play = Return, rewind / forward = Page Up / Page Down. Settings > Ports has a CD32 pad choice.
-- Dec 23 2026 - CD32 discs boot with an SX-32 and 8 MB Fast RAM: disc versions of floppy games (one big program, WHDLoad collections) need more than the stock 2 MB; retail discs don't mind.
+- Dec 23 2026 - CD32 Fast RAM by disc: discs that are floppy games put on CD (WHDLoad on the disc, or one Amiga program over 1.5 MB) boot with an SX-32 and 8 MB Fast RAM; retail discs boot on a stock 2 MB CD32, since games like Top Gear 2 put graphics in any memory and break with Fast RAM (cd_boot.needs_fast).
 - Dec 23 2026 - Fixed: AGA lores screens with 64-bit fetch (FMODE 3) were drawn 8 pixels to the right, cutting off their right edge (CD32 Turrican collection menu). The 8 pixel delay is for hires only.
 - Dec 23 2026 - Fixed: CD32 discs didn't boot (black screen, the drive read the start of the disc over and over). The Nov 19 fix that clears sector byte 2 had been lost from akiko_cd.py; back in. Tested from your collection: Now That's What I Call Games (title page), Syndicate (language screen), Chaos Engine (title menu).
 - Dec 23 2026 - CD images: WAVE audio tracks in .cue sheets (TOSEC CD32 sets: .iso data track + .wav audio tracks) start after the WAV header, so the audio tracks line up.

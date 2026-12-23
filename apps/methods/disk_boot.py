@@ -155,8 +155,11 @@ def boot(path: str, profile_name: str = "", fps: bool = False, machine: str = ""
         disks = []
         if p["preset"] == "CD32" and p.get("port1") == "joy":
             p["port1"] = "cd32"                            # a CD32 has its pad in port 2
-        if p["preset"] == "CD32" and p.get("cart") not in ("SX-1", "SX-32", "TF328/TF330/TF360"):
-            p.update({"cart": "SX-32", "fast_mb": max(8, p.get("fast_mb", 0))})   # floppy games on CD need it
+        if p["preset"] == "CD32" and p.get("cart") not in ("SX-1", "SX-32", "TF328/TF330/TF360") \
+                and cd_boot.needs_fast(cd):                # a floppy game put on CD: give it an SX-32 with Fast RAM
+            p.update({"cart": "SX-32", "fast_mb": max(8, p.get("fast_mb", 0))})
+            print("morosa-run: this disc holds floppy games, so the CD32 gets an SX-32 with 8 MB Fast RAM",
+                  file=sys.stderr)
         p["hd"] = [cd] + [""] * (len(p["hd"]) - 1)        # the CD32 / CDTV drive
         p["df"] = [""] * 4
     else:

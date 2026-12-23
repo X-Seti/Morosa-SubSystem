@@ -83,7 +83,11 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
 - CD32/CDTV: CD audio, subcode untested; CDTV logo letters look doubled. Real discs: CDTV Turrican II reaches its intro (Dec 23);
   CD32 boots real discs again (Dec 23: Syndicate, Chaos Engine, Now That's What I Call Games). Chaos Engine's title
   menu shows broken graphics over the right side (maybe caught mid-fade, check). Turrican2_AGA_CD32.iso (home-made,
-  AmigaGame.exe) runs to a black screen. Index 00 pregaps in multi-file cues aren't counted (audio track LBAs).
+  AmigaGame.exe) and turricancollectioncd32.iso (WHDLoad) run with Fast RAM (title screen, menu).
+  Top Gear 2 CD32 (TOSEC [!]) stops with its own "NOT ENOUGH MEMORY TO RUN TOPGEAR 2" on a stock CD32: its loader
+  fills chip RAM to ~100K free after LoadWB (2044K free before Workbench). A real CD32 runs it, so something here
+  holds chip RAM a real one has free (Workbench screen mode? boot animation memory not freed? cdfs buffers?).
+  With Fast RAM it runs but its graphics are garbled (it puts them in any memory). Index 00 pregaps in multi-file cues aren't counted (audio track LBAs).
 - IPF floppies (SPS / CAPS preservation images, keep the copy protection): need SPS's capsimg library, as Amiberry
   and WinUAE use. Test set: EXODos vault Games-Vault/Amiga 500 - 2000/Amiga (ipf).
 - AGA sprite widths, BPLCON4 sprite banks.
