@@ -131,7 +131,7 @@ def _ext_version(low: str) -> float:
     return 0.0
 
 
-def find_roms(kind: str, folders: list) -> tuple:  #vers 2
+def find_roms(kind: str, folders: list) -> tuple:  #vers 3
     """(kickstart, extended) ROM files for a CD32 or CDTV from the folders; '' for what's missing.
     CD32: Kickstart 40.60 and the 512K CD32 extended ROM, or the 1 MB combined ROM (then extended '').
     CDTV: Kickstart 1.3 (34.5) and a 256K CDTV extended ROM, 1.x or 2.x (the CDTV-CR's 3.x and
@@ -159,10 +159,10 @@ def find_roms(kind: str, folders: list) -> tuple:  #vers 2
                 ok = size == 0x80000 if kind == "CD32" else (size == 0x40000 and 1.0 <= ver < 3.0
                                                              and "cdtv-cr" not in low)
                 if ok:
-                    ext.append(((_clean(low), ver), p))
+                    ext.append(((_clean(low), "[!]" in low, ver), p))
                 continue
-            if size == 0x80000 and v == ((40, 60) if kind == "CD32" else (34, 5)):
-                ks.append(((_clean(low), tag in low, "a500" in low), p))
+            if size in (0x40000, 0x80000) and v == ((40, 60) if kind == "CD32" else (34, 5)):
+                ks.append(((_clean(low), "[!]" in low, tag in low, "a500" in low), p))
     ks_best = max(ks)[1] if ks else ""
     ext_best = max(ext)[1] if ext else ""
     if kind == "CD32" and combined and not (ks_best and ext_best):
