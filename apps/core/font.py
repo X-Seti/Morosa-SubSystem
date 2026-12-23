@@ -1,4 +1,4 @@
-#this belongs in apps/core/font.py - Version: 2
+#this belongs in apps/core/font.py - Version: 3
 # X-Seti - November 17 2026 - Morosa - Morosa Font Glyphs.
 
 """
@@ -29,7 +29,7 @@ def _app():  #vers 2
 class GlyphSet:
     """Glyph cells of width x height pixels for characters 32..255."""
 
-    def __init__(self, height: int):  #vers 1
+    def __init__(self, height: int):  #vers 2
         from PyQt6.QtCore import Qt
         from PyQt6.QtGui import QColor, QFont, QImage, QPainter
         _app()
@@ -37,12 +37,20 @@ class GlyphSet:
         self.width = max(4, height)
         self.baseline = max(1, height - 2)
         self.cache = {}
+        from apps.core.rom_fonts import rom_font
+        self.rom = rom_font(height)                       # real topaz from the user's Kickstart ROM
+        if self.rom:
+            self.width, self.baseline = self.rom.width, self.rom.baseline
         self._ctx = (Qt, QColor, QFont, QImage, QPainter)
 
-    def rows(self, ch: int) -> list:  #vers 2
+    def rows(self, ch: int) -> list:  #vers 3
         """Row bit masks, leftmost pixel in the highest bit of the cell width.
-        8 pixels high uses the 8x8 bitmap font (apps/core/font8x8.py); other sizes draw a Linux font."""
+        topaz from the user's Kickstart ROM when found (apps/core/rom_fonts.py); else 8 pixels high
+        uses the 8x8 bitmap font (apps/core/font8x8.py) and other sizes draw a Linux font."""
         if ch in self.cache:
+            return self.cache[ch]
+        if self.rom:
+            self.cache[ch] = self.rom.rows(ch)
             return self.cache[ch]
         if self.height == 8 and self.width == 8:
             from apps.core import font8x8

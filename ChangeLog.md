@@ -1,5 +1,6 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - Text uses the real topaz from your own Kickstart ROM (the profiles' ROMs, then the ROM folder; MOROSA_ROM picks one). Nothing is copied into Morosa; without a ROM the 8x8 fallback font is used.
 - Dec 23 2026 - [X] on a program's own screen window always ends the program: it is asked to close first, then stopped after 1.5 seconds if it's still running (SysInfo has no close gadget).
 - Dec 23 2026 - Ctrl+C in the terminal stops the program cleanly (was a Qt abort, core dumped); exit code 130.
 - Dec 23 2026 - Amiga programs run on the C core (Musashi) instead of the Python core: SysInfo went from 0.28x to over 400x an A600 (142 MIPS). Libraries stay in Python; ILLEGAL at each library slot calls back into Python (apps/core/cpu_native.py, glue.c version 7). MOROSA_CPU=python picks the Python core; it is also used when the C core isn't built.

@@ -14,6 +14,9 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    - Windows on a program's own screen share its bitmap from a byte boundary; MoveWindow / SizeWindow there
      don't move the drawing yet, and drawing past a window's right edge isn't clipped.
    - C core: done Dec 23. Check the full machine still boots with glue.c 7 (no callback there).
+   - Test material on the EXODos drive (Amiga/): Harddrives/Workbench and Shellsys (real AmigaOS installs:
+     C: commands, Libs:, disk Fonts: to load with OpenDiskFont), Tools and Saved Arcs (Dopus5, IconLib,
+     OctaMED), Roms (check the full machine with the rebuilt C core), WB-Archive (Workbench disks).
    - xSysInfo: needs FindSemaphore next. Identify tools: need identify.library installed in LIBS:.
    - morosa-run on an ADF: open the disk and run its program, title shows the ADF name (MOROSA_DISK for now).
 2. Dolphin and Plasma - Amiga folders look like Amiga drawers:

@@ -274,6 +274,28 @@ class OsLayer(unittest.TestCase):
         self.assertEqual(m.library_path("foo"), os.path.join(d, "libs", "foo.library"))
 
 
+class RomFonts(unittest.TestCase):
+    def test_find_topaz_in_rom(self):
+        import struct
+        from apps.core import rom_fonts
+        rom = bytearray(0x80000)
+        base = 0xF80000
+        name, font, data, loc = 0x100, 0x200, 0x400, 0x1000
+        rom[name:name + 11] = b"topaz.font\0"
+        struct.pack_into(">I", rom, font + 10, base + name)
+        struct.pack_into(">HHH", rom, font + 20, 8, 0, 0)
+        struct.pack_into(">HH", rom, font + 24, 8, 6)
+        rom[font + 32], rom[font + 33] = 32, 255
+        struct.pack_into(">IHI", rom, font + 34, base + data, 225, base + loc)
+        for i in range(225):
+            struct.pack_into(">HH", rom, loc + i * 4, i * 8, 8)
+        rom[data + 33] = 0x81                            # row 0 of "A" (index 33): pixels at both ends
+        fonts = rom_fonts.find_fonts(bytes(rom))
+        self.assertIn(8, fonts)
+        self.assertEqual(fonts[8].rows(ord("A"))[0], 0x81)
+        self.assertEqual(fonts[8].baseline, 6)
+
+
 class Cores(unittest.TestCase):
     """The same program on the C core (Musashi) and the Python core gives the same result."""
 
