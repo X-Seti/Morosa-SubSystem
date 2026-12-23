@@ -1,4 +1,4 @@
-#this belongs in apps/methods/disk_boot.py - Version: 2
+#this belongs in apps/methods/disk_boot.py - Version: 3
 # X-Seti - December 23 2026 - Morosa - Boot an ADF in the full machine from the desktop.
 
 """
@@ -63,7 +63,7 @@ def set_disk_profile(name: str) -> None:  #vers 1
     config.CONFIG.write_text(json.dumps(d, indent=1), encoding="utf-8")
 
 
-def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 2
+def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 3
     """Boot the disk in a machine window; returns when the window is closed."""
     import sys
     from PyQt6.QtWidgets import QApplication, QMessageBox
@@ -101,12 +101,26 @@ def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 2
     w.start()
     # Disk changes from outside (Dolphin's Amiga menu, morosa-run --swap, the widget)
     from apps.methods.disk_control import DiskServer
+    from PyQt6.QtCore import QTimer
     import time
 
     def note(text):
         w.note, w.note_until = text, time.monotonic() + 3
+    if fps:
+        w.show_fps = True
+
+    def set_fps(on):
+        w.show_fps = (not w.show_fps) if on is None else bool(on)
+        w.update()
+        return w.show_fps
+
+    def reset():
+        m.boot()
+        note("Reset")
+    controls = {"pause": w.pause, "reset": reset, "close": lambda: QTimer.singleShot(0, w.close), "fps": set_fps,
+                "state": lambda: {"paused": w.paused, "fps_on": w.show_fps, "fps": w.fps}}
     try:
-        server = DiskServer(m, disks, p["df_write"], title, note, w)
+        server = DiskServer(m, disks, p["df_write"], title, note, w, controls)
         w.disk_server = server                               # Shift+F12 / Ctrl+Shift+F12 in the window
         app.aboutToQuit.connect(server.close)
     except OSError as e:

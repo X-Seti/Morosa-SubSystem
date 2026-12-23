@@ -1,5 +1,5 @@
-#this belongs in apps/methods/disk_control.py - Version: 1
-# X-Seti - December 23 2026 - Morosa - Change floppy disks in a running machine from outside it.
+#this belongs in apps/methods/disk_control.py - Version: 2
+# X-Seti - December 23 2026 - Morosa - Control a running machine from outside it (disks, pause, reset, FPS).
 
 """
 Morosa disk control - a booted machine listens on a socket in the user's runtime folder
@@ -11,6 +11,9 @@ One JSON object per line each way:
   {"cmd": "insert", "path": P, "unit": 0}    puts the disk in DFn (it joins the swapper)
   {"cmd": "eject", "unit": 0}
   {"cmd": "swap", "unit": 0, "step": 1}      the next (step -1: previous) disk of the swapper in DFn
+  {"cmd": "pause"} / {"cmd": "reset"} / {"cmd": "close"} / {"cmd": "fps", "on": true|false|null (toggle)}
+Status also gives "paused", "fps_on", "fps" and "memory" ({"chip": [free, total], "fast": [free, total]}
+read from the running Amiga's own memory list, or null while a game has taken the machine over).
 Every answer has "ok" and, when something changed, "note" (what the window shows).
 """
 
@@ -19,6 +22,7 @@ Every answer has "ok" and, when something changed, "note" (what the window shows
 # DiskServer._apply
 # DiskServer._handle
 # DiskServer._insert_pending
+# amiga_memory
 # DiskServer.close
 # DiskServer.status
 # machines
@@ -33,6 +37,29 @@ import os
 import socket
 
 DISK_ENDINGS = (".adf", ".adz")
+
+
+def amiga_memory(read32, read16) -> dict:  #vers 1
+    """Free and total chip and fast memory from exec's MemList; None when exec isn't there (yet)."""
+    try:
+        execbase = read32(4)
+        if execbase & 1 or not 0x400 <= execbase < 0x10000000 or read32(execbase + 38) != (~execbase) & 0xFFFFFFFF:
+            return None                                       # ChkBase at +38 is the complement of ExecBase
+        out = {"chip": [0, 0], "fast": [0, 0]}
+        node = read32(execbase + 322)
+        for _ in range(32):
+            nxt = read32(node)
+            if not nxt or node & 1:
+                break
+            attrs, lower, upper, free = read16(node + 14), read32(node + 20), read32(node + 24), read32(node + 28)
+            if upper > lower and free <= upper - lower:
+                k = "chip" if attrs & 2 else "fast"
+                out[k][0] += free
+                out[k][1] += upper - lower
+            node = nxt
+        return out if out["chip"][1] or out["fast"][1] else None
+    except Exception:
+        return None
 
 
 def sock_dir() -> str:  #vers 1
@@ -109,7 +136,10 @@ class DiskServer:
     """Listens for disk commands for one machine. Runs in the Qt main thread, like the machine itself."""
 
     def __init__(self, machine, swapper: list = None, writable: list = None, title: str = "",
-                 on_note=None, parent=None):  #vers 1
+                 on_note=None, parent=None, controls: dict = None):  #vers 2
+        """controls: optional callbacks from the window - pause() -> bool, reset(), close(),
+        fps(on or None) -> bool, state() -> {"paused", "fps_on", "fps"}."""
+        self.controls = controls or {}
         from PyQt6.QtCore import QTimer
         from PyQt6.QtNetwork import QLocalServer
         self.m = machine
@@ -152,17 +182,33 @@ class DiskServer:
             c.write((json.dumps(reply) + "\n").encode())
             c.flush()
 
-    def status(self) -> dict:  #vers 2
+    def status(self) -> dict:  #vers 3
         drives = []
         for n, d in enumerate(self.m.drives):
             drives.append(self._pending.get(n) or getattr(d, "path", "") or ("(disk)" if d.image is not None else ""))
-        return {"ok": True, "title": self.title, "drives": drives, "swapper": self.swapper, "pid": os.getpid()}
+        out = {"ok": True, "title": self.title, "drives": drives, "swapper": self.swapper, "pid": os.getpid()}
+        if "state" in self.controls:
+            out.update(self.controls["state"]())
+        bus = getattr(self.m, "bus", None)
+        if bus is not None:
+            out["memory"] = amiga_memory(bus.r32, bus.r16)
+        return out
 
-    def _handle(self, cmd: dict) -> dict:  #vers 2
+    def _handle(self, cmd: dict) -> dict:  #vers 3
         what = cmd.get("cmd", "")
         unit = int(cmd.get("unit", 0))
         if what == "status":
             return self.status()
+        if what in ("pause", "reset", "close", "fps"):
+            fn = self.controls.get(what)
+            if fn is None:
+                return {"ok": False, "error": f"This machine can't {what} from outside."}
+            if what == "pause":
+                return self._note("Paused" if fn() else "Running")
+            if what == "fps":
+                return self._note("FPS shown" if fn(cmd.get("on")) else "FPS hidden")
+            fn()
+            return {"ok": True, "note": "Reset" if what == "reset" else "Closing"}
         if not 0 <= unit < len(self.m.drives):
             return {"ok": False, "error": f"There is no DF{unit}:."}
         if what == "insert":

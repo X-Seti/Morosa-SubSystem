@@ -1,4 +1,4 @@
-#this belongs in apps/gui/screen.py - Version: 25
+#this belongs in apps/gui/screen.py - Version: 26
 # X-Seti - November 17 2026 - Morosa - Morosa Machine Screen.
 
 """
@@ -77,13 +77,14 @@ KEYMAP = {
 class MachineScreen(QWidget):
     """Runs machine.run_frame() on a 20 ms timer and shows its framebuffer."""
 
-    def __init__(self, machine, audio: bool = True, status: bool = True, joykeys: dict = None, trim: bool = False, snd_out: str = "qt", view: dict = None, parent=None):  #vers 8
+    def __init__(self, machine, audio: bool = True, status: bool = True, joykeys: dict = None, trim: bool = False, snd_out: str = "qt", view: dict = None, parent=None):  #vers 9
         super().__init__(parent)
         self.m = machine
         self.status, self.paused, self.hold = status, False, {}
         self.trim, self.boxes = trim, []
         self.note, self.note_until = "", 0.0
         self.hud, self.settings = True, None
+        self.show_fps = status                               # the widget / morosa-run --fps switch this
         self.fps, self.fcount, self.ftime = 0, 0, time.monotonic()
         self.joystick = dict(up=False, down=False, left=False, right=False, fire=False, fire2=False)
         self.joymap = {k: a for a, k in (joykeys or {}).items()}
@@ -409,7 +410,7 @@ class MachineScreen(QWidget):
         h = int(w / ratio)
         return QRect((r.width() - w) // 2, (r.height() - h) // 2, w, h)
 
-    def paintEvent(self, e) -> None:  #vers 5
+    def paintEvent(self, e) -> None:  #vers 6
         p = QPainter(self)
         if self.img is not None:
             c = self._crop()
@@ -425,6 +426,7 @@ class MachineScreen(QWidget):
                     p.drawRect(QRect(t.x(), t.y() + int(r * rowh), t.width(), max(1, int(rowh))))
         if self.status and self.hud:
             self._paint_status(p)
+        if self.show_fps and self.hud:
             self._paint_fps(p)
         self._paint_note(p)
         if self.hud and not self.captured and not self.paused and self.magic is None:

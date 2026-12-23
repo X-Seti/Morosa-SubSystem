@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#this belongs in root /morosa-run - Version: 4
+#this belongs in root /morosa-run - Version: 5
 # X-Seti - December 22 2026 - Morosa - Run one Amiga program on the Linux desktop.
 
 """
@@ -23,6 +23,10 @@ a tool like SysInfo) gets one resizable window, with F11 or Alt+Enter for full s
   morosa-run --eject                    take the disk out of DF0:
   morosa-run --disks                    show the drives and the swapper of the running machine
                                         (--unit N works on DFN: instead of DF0:)
+  morosa-run --pause | --reset | --close    pause / resume, reset or close the running machine
+  morosa-run --show-fps on|off|toggle   the FPS counter in the running machine's window
+  morosa-run --status-json              every running machine as JSON (for the desktop widget)
+                                        (--pid N picks the machine when several run; the newest otherwise)
 
 Text the program prints goes to the terminal when there is one, otherwise to a console window.
 PROGDIR: is the program's folder, and the current folder is where morosa-run was started.
@@ -54,10 +58,10 @@ sys.path.insert(0, ROOT)
 from apps.methods import amiga_filetype as ft
 
 
-def parse(argv: list) -> dict:  #vers 4
+def parse(argv: list) -> dict:  #vers 5
     """Options before the program name; everything after it goes to the program."""
     opts = {"cpu": 68020, "action": "run", "program": "", "args": [], "fps": False, "profile": "", "choose": False,
-            "unit": 0, "step": 1}
+            "unit": 0, "step": 1, "pid": 0, "fps_mode": ""}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -70,8 +74,14 @@ def parse(argv: list) -> dict:  #vers 4
             opts["profile"] = argv[i]
         elif a == "--choose-profile":
             opts["choose"] = True
-        elif a in ("--swap", "--eject", "--disks"):
+        elif a in ("--swap", "--eject", "--disks", "--pause", "--reset", "--close", "--status-json"):
             opts["action"] = a[2:]
+        elif a == "--show-fps" and i + 1 < len(argv):
+            i += 1
+            opts["action"], opts["fps_mode"] = "show-fps", argv[i]
+        elif a == "--pid" and i + 1 < len(argv):
+            i += 1
+            opts["pid"] = int(argv[i])
         elif a == "--prev":
             opts["step"] = -1
         elif a == "--unit" and i + 1 < len(argv):
@@ -216,29 +226,64 @@ def in_terminal(exe: str, opts: dict) -> int:  #vers 1
     return 2
 
 
-def disk_command(opts: dict, exe: str, tty: bool) -> int:  #vers 1
+def disk_command(opts: dict, exe: str, tty: bool) -> int:  #vers 2
     """--insert / --swap / --eject / --disks: talk to the running machine."""
     from apps.methods import disk_control
+    import json
     action, unit = opts["action"], opts["unit"]
+    if action == "status-json":
+        out = []
+        for sock in disk_control.machines():
+            r = disk_control.send({"cmd": "status"}, sock, timeout=1.5)
+            if r.get("ok"):
+                out.append(r)
+        print(json.dumps(out))
+        return 0
+    sock = ""
+    if opts["pid"]:
+        sock = os.path.join(disk_control.sock_dir(), f"machine-{opts['pid']}.sock")
+        if not os.path.exists(sock):
+            print(f"morosa-run: no Morosa machine with process id {opts['pid']}", file=sys.stderr)
+            return 1
+    if action in ("pause", "reset", "close", "show-fps"):
+        cmd = {"cmd": "fps" if action == "show-fps" else action}
+        if action == "show-fps":
+            mode = opts["fps_mode"].lower()
+            if mode not in ("on", "off", "toggle"):
+                raise SystemExit("morosa-run: --show-fps takes on, off or toggle")
+            cmd["on"] = None if mode == "toggle" else mode == "on"
+        reply = disk_control.send(cmd, sock)
+        if not reply.get("ok"):
+            print("morosa-run: " + reply.get("error", "it didn't work"), file=sys.stderr)
+            if not tty:
+                error_box("Morosa", reply.get("error", "It didn't work."))
+            return 1
+        print(reply.get("note", "Done."))
+        return 0
     if action == "insert":
         if not opts["program"]:
             raise SystemExit("morosa-run: --insert needs a disk file")
         if not disk_control.machines():                   # nothing running: boot the disk instead
             from apps.methods import disk_boot
             return disk_boot.boot(os.path.abspath(opts["program"]), opts["profile"], opts["fps"])
-        reply = disk_control.send({"cmd": "insert", "path": os.path.abspath(opts["program"]), "unit": unit})
+        reply = disk_control.send({"cmd": "insert", "path": os.path.abspath(opts["program"]), "unit": unit}, sock)
     elif action == "swap":
-        reply = disk_control.send({"cmd": "swap", "unit": unit, "step": opts["step"]})
+        reply = disk_control.send({"cmd": "swap", "unit": unit, "step": opts["step"]}, sock)
     elif action == "eject":
-        reply = disk_control.send({"cmd": "eject", "unit": unit})
+        reply = disk_control.send({"cmd": "eject", "unit": unit}, sock)
     else:
-        reply = disk_control.send({"cmd": "status"})
+        reply = disk_control.send({"cmd": "status"}, sock)
         if reply.get("ok"):
             print(reply.get("title", "Amiga"))
             for n, d in enumerate(reply.get("drives", [])):
                 print(f"  DF{n}: {os.path.basename(d) if d else '(empty)'}")
             if reply.get("swapper"):
                 print("  Swapper: " + ", ".join(os.path.basename(p) for p in reply["swapper"]))
+            mem = reply.get("memory")
+            if mem:
+                print("  Memory free: " + ", ".join(f"{k} {v[0] // 1024}K of {v[1] // 1024}K" for k, v in mem.items() if v[1]))
+            if "paused" in reply:
+                print(f"  {'Paused' if reply['paused'] else 'Running'}, {reply.get('fps', 0)} FPS")
             return 0
     if not reply.get("ok"):
         print("morosa-run: " + reply.get("error", "it didn't work"), file=sys.stderr)
@@ -275,7 +320,7 @@ def main(argv: list) -> int:  #vers 5
         return extract_disk(opts["program"], tty)
     if opts["action"] == "install-disk":
         return install_disk(opts["program"], tty)
-    if opts["action"] in ("insert", "swap", "eject", "disks"):
+    if opts["action"] in ("insert", "swap", "eject", "disks", "pause", "reset", "close", "show-fps", "status-json"):
         return disk_command(opts, exe, tty)
     if opts["action"] == "terminal":
         return in_terminal(exe, opts)
