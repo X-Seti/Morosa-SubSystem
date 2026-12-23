@@ -110,7 +110,7 @@ class HookTable(dict):
 _RATE = {}
 
 
-def core_rate(model: int = 68020) -> float:  #vers 1
+def core_rate(model: int = 68020) -> float:  #vers 2
     """68000 cycles a second this computer's C core runs plain code at (cached): a separate small core
     runs a short arithmetic loop a few times, the best run counts. The OS layer's E-clock times running
     programs by it, so the same code always takes the same E-clock time."""
@@ -121,12 +121,13 @@ def core_rate(model: int = 68020) -> float:  #vers 1
     # moveq #0,d0 / loop: addq.l #1,d0 / move.l d0,d2 / lsl.l #2,d2 / add.l d2,d3 / bra.s loop
     ram[0x1000:0x100C] = bytes.fromhex("7000528024 00E58AD68260F6".replace(" ", ""))
     core = musashi_ext.Core(model, memoryview(ram), lambda *a: 0, lambda *a: None)
-    best = 0.0
-    for _ in range(5):
+    best, total = 0.0, 0.0
+    while total < 0.12:                    # long enough for a laptop CPU to come up to its full clock
         core.reset(0x1000, 0x8000)
         t = time.thread_time()
         used = core.execute(2_000_000)
         spent = time.thread_time() - t
+        total += spent
         if spent > 0:
             best = max(best, used / spent)
     _RATE[model] = best or 500_000_000.0

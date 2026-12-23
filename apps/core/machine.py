@@ -431,7 +431,7 @@ class Machine:
         cpu.set_sr(0)
         cpu.a[7] = top
 
-    def run(self, path: str, args: str = "", max_steps: int = 0) -> int:  #vers 6
+    def run(self, path: str, args: str = "", max_steps: int = 0) -> int:  #vers 7
         """Load and run a hunk executable; returns the return code. max_steps (instructions, roughly) is
         for tests; 0 runs until the program ends or is stopped."""
         data = open(path, "rb").read()
@@ -466,7 +466,7 @@ class Machine:
         if rate is None and self.native:
             from apps.core.cpu_native import core_rate
             rate = self.cpu_rate = core_rate(getattr(cpu, "model", 68020))   # measured once, before the program
-        fixed, samples = rate is not None, []
+        fixed, samples, ema = rate is not None, [], None
         ex.hook_cpu = 0.0
         w0 = wall()
         try:
@@ -482,6 +482,14 @@ class Machine:
                 w1, spent = wall(), own() - s0
                 if not self.waited:
                     emu = spent - ex.hook_cpu                    # the emulated CPU's own share of the slice
+                    if fixed and self.native and cycles >= 19000 and emu > 0 and not ex.hook_cpu:
+                        # plain computing slices: when the host CPU speeds up (a laptop leaving its low
+                        # clock), the rate follows it up; it never goes down, so timed work never overruns
+                        r = cycles / emu
+                        if r > self.cpu_rate / 2:
+                            ema = r if ema is None else ema + (r - ema) * 0.002
+                            if ema > self.cpu_rate:
+                                self.cpu_rate = ema
                     if cycles and emu > 0:
                         if not fixed:                    # measure the CPU's speed once, then keep it
                             samples.append(cycles / emu)
