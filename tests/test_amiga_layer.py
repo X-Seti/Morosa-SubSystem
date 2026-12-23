@@ -92,7 +92,9 @@ class Disks(unittest.TestCase):
         from apps.methods import disk_boot
         d = tempfile.mkdtemp()
         for n in ("Game_Disk1.adf", "Game_Disk2.adf", "Game_Disk3.adf", "Other.adf"):
-            open(os.path.join(d, n), "wb").close()
+            with open(os.path.join(d, n), "wb") as f:
+                f.write(b"\0" * 901120)
+        open(os.path.join(d, "Game_Disk4.adf"), "wb").close()   # empty: not part of the set
         got = [os.path.basename(p) for p in disk_boot.disk_set(os.path.join(d, "Game_Disk2.adf"))]
         self.assertEqual(got, ["Game_Disk1.adf", "Game_Disk2.adf", "Game_Disk3.adf"])
         self.assertEqual([os.path.basename(p) for p in disk_boot.disk_set(os.path.join(d, "Other.adf"))], ["Other.adf"])
