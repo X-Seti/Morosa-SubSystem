@@ -1,5 +1,8 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - Amiga programs run on the C core (Musashi) instead of the Python core: SysInfo went from 0.28x to over 400x an A600 (142 MIPS). Libraries stay in Python; ILLEGAL at each library slot calls back into Python (apps/core/cpu_native.py, glue.c version 7). MOROSA_CPU=python picks the Python core; it is also used when the C core isn't built.
+- Dec 23 2026 - The C core needs rebuilding: python3 build_musashi.py build_ext --inplace. The full machine is unchanged (no callback set there).
+- Dec 23 2026 - Programs get their own supervisor stack (was the top of their own stack). Machine.run has no step limit unless one is given.
 - Dec 23 2026 - Fixed: 8-pixel text (topaz 8, what most programs use) lost rows and letter shapes; it was a Linux font shrunk to 8 pixels. Now a real 8x8 bitmap font (font8x8, public domain, apps/core/font8x8.py).
 - Dec 23 2026 - Text and TextLength draw with the program's own font when it has one (glyph data, proportional spacing, kerning). Built-in fonts now carry real Amiga glyph data, so programs that read a font directly get proper letters.
 - Dec 23 2026 - Fixed: a program's own screen showed only grey with empty boxes (SysInfo). Windows on a program's own screen now draw straight onto it, as on a real Amiga; what a window covers comes back when it closes.

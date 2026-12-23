@@ -34,11 +34,11 @@ def _morosa_run():
     return mod
 
 
-def _machine(out=None):
+def _machine(out=None, core=""):
     from apps.core import machine as mm
     from apps.methods import config, shell as sh
     s = sh.Shell(config.ensure_amisys(), out=lambda x: None)
-    return mm.Machine(s, 68020, out=out or (lambda b: None), inp=lambda: b"")
+    return mm.Machine(s, 68020, out=out or (lambda b: None), inp=lambda: b"", core=core)
 
 
 class FileType(unittest.TestCase):
@@ -272,6 +272,43 @@ class OsLayer(unittest.TestCase):
             f.write(b"x")
         m.dos.shell.vols["progdir"] = d
         self.assertEqual(m.library_path("foo"), os.path.join(d, "libs", "foo.library"))
+
+
+class Cores(unittest.TestCase):
+    """The same program on the C core (Musashi) and the Python core gives the same result."""
+
+    def _hello(self, core):
+        got = bytearray()
+        m = _machine(out=got.extend, core=core)
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, "Hello")
+        with open(p, "wb") as f:
+            f.write(amiga_progs.hello("both cores\n", rc=3))
+        return m.run(p), bytes(got), m
+
+    def test_python_core(self):
+        rc, out, m = self._hello("python")
+        self.assertFalse(m.native)
+        self.assertEqual((rc, out), (3, b"both cores\n"))
+
+    @unittest.skipUnless(__import__("apps.core.cpu_native", fromlist=["x"]).available(), "C core not built")
+    def test_native_core(self):
+        rc, out, m = self._hello("native")
+        self.assertTrue(m.native)
+        self.assertEqual((rc, out), (3, b"both cores\n"))
+
+    @unittest.skipUnless(__import__("apps.core.cpu_native", fromlist=["x"]).available(), "C core not built")
+    def test_native_stack_swap(self):
+        m = _machine(core="native")
+        c = m.cpu
+        m.boot(0x2000)
+        user = c.a[7]
+        c.set_sr(0x2000)
+        self.assertEqual(c.a[7], m.ssp)                  # supervisor mode uses its own stack
+        c.set_sr(0)
+        self.assertEqual(c.a[7], user)
+        c.d = [1, 2, 3, 4, 5, 6, 7, 8]                   # exec.call restores registers like this
+        self.assertEqual(list(c.d), [1, 2, 3, 4, 5, 6, 7, 8])
 
 
 @unittest.skipUnless(os.environ.get("MOROSA_SLOW_TESTS"), "set MOROSA_SLOW_TESTS=1 to run SysInfo")

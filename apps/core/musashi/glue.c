@@ -1,11 +1,14 @@
-/* this belongs in apps/core/musashi/glue.c - Version: 6 */
+/* this belongs in apps/core/musashi/glue.c - Version: 7 */
 /* X-Seti - Nov 21 2026 - Morosa-SubSystem - Python binding for the Musashi 68k core. */
 #define PY_SSIZE_T_CLEAN
 #include <Python.h>
 #include <stdint.h>
 #include <string.h>
 #include "m68k.h"
+#include <setjmp.h>
 extern int m68k_fpu_mode;
+extern jmp_buf m68ki_aerr_trap;          /* m68kcpu.c: set again by every m68k_execute */
+extern jmp_buf m68ki_bus_error_jmp_buf;
 
 int cpu_log_enabled = 0;
 int m68k_is_stopped(void);
@@ -19,6 +22,7 @@ typedef struct {
     Py_buffer rom;
     uint32_t rom_lo;
     PyObject *rd, *wr, *sync;
+    PyObject *illg;                 /* illg(pc) -> True when Python handled the ILLEGAL at pc */
     int budget;
     int base;
     int running;
@@ -273,6 +277,7 @@ static void core_dealloc(Core *self)
         PyBuffer_Release(&self->reg[--self->nreg]);
     Py_XDECREF(self->rd);
     Py_XDECREF(self->wr);
+    Py_XDECREF(self->illg);
     Py_XDECREF(self->sync);
     PyMem_Free(self->ctx);
     Py_TYPE(self)->tp_free((PyObject *)self);
@@ -334,28 +339,75 @@ static PyObject *core_reset(Core *self, PyObject *args)
     Py_RETURN_NONE;
 }
 
+/* ILLEGAL (4AFC) where the OS layer has a Python hook: run it. A Python error ends the slice and
+   comes back out of execute(). Anything else is a real illegal instruction exception. */
+int glue_illg(int opcode)
+{
+    PyObject *r;
+    int handled;
+    if (!cur || !cur->illg || (opcode & 0xFFFF) != 0x4AFC)
+        return 0;
+    if (PyErr_Occurred()) {
+        m68k_end_timeslice();
+        return 1;
+    }
+    r = PyObject_CallFunction(cur->illg, "I", m68k_get_reg(NULL, M68K_REG_PPC));
+    if (!r) {
+        m68k_end_timeslice();
+        return 1;
+    }
+    handled = PyObject_IsTrue(r);
+    Py_DECREF(r);
+    return handled;
+}
+
+static PyObject *core_set_illg(Core *self, PyObject *fn)
+{
+    Py_XDECREF(self->illg);
+    self->illg = fn == Py_None ? NULL : fn;
+    Py_XINCREF(self->illg);
+    Py_RETURN_NONE;
+}
+
+static PyObject *core_end_timeslice(Core *self, PyObject *noargs)
+{
+    activate(self);
+    m68k_end_timeslice();
+    Py_RETURN_NONE;
+}
+
 static PyObject *core_execute(Core *self, PyObject *args)
 {
     int cycles, used, total = 0;
+    int nested = self->running;       /* Amiga code run from inside a Python hook */
+    jmp_buf aerr, berr;
     if (!PyArg_ParseTuple(args, "i", &cycles))
         return NULL;
     activate(self);
+    if (nested) {
+        memcpy(aerr, m68ki_aerr_trap, sizeof(jmp_buf));
+        memcpy(berr, m68ki_bus_error_jmp_buf, sizeof(jmp_buf));
+    }
     self->running = 1;
     while (cycles > 0) {
         self->budget = cycles;
         self->base = total;
         self->broke = 0;
         used = m68k_execute(cycles);
-        if (PyErr_Occurred()) {
-            self->running = 0;
-            return NULL;
-        }
+        if (PyErr_Occurred())
+            break;
         total += used;
         cycles -= used;
         if (!self->broke || used <= 0)
             break;
     }
-    self->running = 0;
+    self->running = nested;
+    if (nested) {
+        memcpy(m68ki_aerr_trap, aerr, sizeof(jmp_buf));
+        memcpy(m68ki_bus_error_jmp_buf, berr, sizeof(jmp_buf));
+    }
+    if (PyErr_Occurred())
+        return NULL;
     return PyLong_FromLong(total);
 }
 
@@ -499,6 +551,8 @@ static PyMethodDef core_methods[] = {
     {"set_sync", (PyCFunction)core_set_sync, METH_O, "callable(cycles_done) before hooked access"},
     {"reset", (PyCFunction)core_reset, METH_VARARGS, "reset(pc, sp)"},
     {"execute", (PyCFunction)core_execute, METH_VARARGS, "execute(cycles) -> cycles used"},
+    {"set_illg", (PyCFunction)core_set_illg, METH_O, "callable(pc) for ILLEGAL (4AFC); True = handled"},
+    {"end_timeslice", (PyCFunction)core_end_timeslice, METH_NOARGS, "stop execute() after this instruction"},
     {"reg", (PyCFunction)core_get_reg, METH_VARARGS, "reg(n)"},
     {"set_reg", (PyCFunction)core_set_reg, METH_VARARGS, "set_reg(n, v)"},
     {NULL}

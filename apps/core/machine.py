@@ -1,4 +1,4 @@
-#this belongs in apps/core/machine.py - Version: 4
+#this belongs in apps/core/machine.py - Version: 5
 # X-Seti - November 17 2026 - Morosa - Morosa Machine.
 
 """
@@ -34,6 +34,7 @@ import queue
 
 from apps.core import hunk as morosa_hunk
 from apps.core.chips import Chips, WINDOW
+from apps.core import cpu_native
 from apps.core.cpu import CPU
 from apps.methods.bus import Bus
 from apps.core.devices import Timer
@@ -71,11 +72,19 @@ class Guru(Exception):
 class Machine:
     """One emulated Amiga with a CPU and the Morosa libraries."""
 
-    def __init__(self, shell, model: int = 68020, ram: int = 16 * 1024 * 1024, out=None, inp=None):  #vers 2
+    def __init__(self, shell, model: int = 68020, ram: int = 16 * 1024 * 1024, out=None, inp=None,
+                 core: str = "") -> None:  #vers 3
+        """core: "native" (Musashi, C speed), "python" (apps/core/cpu.py) or "" for native when it's built.
+        MOROSA_CPU=python picks the Python core."""
         self.bus = Bus(ram)
         self.chips = Chips()                         # programs that read the hardware find a PAL AGA Amiga
         self.chips.attach(self.bus)
-        self.cpu = CPU(self.bus, model)
+        core = core or os.environ.get("MOROSA_CPU", "") or ("native" if cpu_native.available() else "python")
+        self.native = core == "native"
+        if self.native:
+            self.cpu = cpu_native.NativeCPU(self.bus, model, WINDOW)
+        else:
+            self.cpu = CPU(self.bus, model)
         self.model = model
         self.exec = Exec(self)
         self.libs = {}
@@ -87,6 +96,8 @@ class Machine:
         self.cli = 0
         self.argptr = 0
         self.sentinel = self.exec.alloc(8)
+        if self.native:
+            self.cpu.hooks[self.sentinel] = self.cpu.halt_here    # the C core stops at the return marker
         self._guru()
         self.util = Util(self)
         self.owners["utility"] = self.util
@@ -389,17 +400,20 @@ class Machine:
         return dos.shell.rc
 
     # ---- running ----
-    def boot(self, pc: int = 0) -> None:  #vers 1
+    def boot(self, pc: int = 0) -> None:  #vers 2
         """Put the CPU in user mode on the process stack."""
         cpu = self.cpu
         top = self.bus.r32(self.process + 62) - 16
-        cpu.reset(pc, top)
+        if not getattr(self, "ssp", 0):
+            self.ssp = self.exec.alloc(0x4000) + 0x4000    # its own supervisor stack, apart from the program's
+        cpu.reset(pc, self.ssp)
         cpu.sp["u"] = top
         cpu.set_sr(0)
         cpu.a[7] = top
 
-    def run(self, path: str, args: str = "", max_steps: int = 500_000_000) -> int:  #vers 2
-        """Load and run a hunk executable; returns the return code."""
+    def run(self, path: str, args: str = "", max_steps: int = 0) -> int:  #vers 4
+        """Load and run a hunk executable; returns the return code. max_steps (instructions, roughly) is
+        for tests; 0 runs until the program ends or is stopped."""
         data = open(path, "rb").read()
         bptr, segs = morosa_hunk.load(data, self.bus, lambda n: self.exec.alloc(n))
         line = args + "\n"
@@ -418,19 +432,22 @@ class Machine:
         self.rc = 0
         cpu.stopped = False
         n = 0
+        # the C core runs a slice of a few thousand instructions per step: check between every slice
+        abort_m, int_m, mem_m = (0, 0, 0x3F) if self.native else (0xFFF, 0x3FF, 0xFFFF)
+        limit = (max_steps // 5000 if self.native else max_steps) or float("inf")
         try:
             while True:
                 if cpu.pc == self.sentinel:
                     self.finish(cpu.d[0])
                 cpu.step()
                 n += 1
-                if n & 0xFFF == 0 and self.abort:
+                if n & abort_m == 0 and self.abort:
                     raise Guru("stopped")
-                if n & 0x3FF == 0 and self.exec.int_servers:
+                if n & int_m == 0 and self.exec.int_servers:
                     self._interrupts()
-                if n & 0xFFFF == 0:
+                if n & mem_m == 0:
                     self.exec.update_mem_list()
-                if n >= max_steps:
+                if n >= limit:
                     raise Guru("step limit reached")
         except ProgramExit as e:
             self.rc = e.rc

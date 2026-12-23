@@ -13,9 +13,17 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    - Screen views: menus (right button), screen title bar, screen depth gadgets not drawn yet.
    - Windows on a program's own screen share its bitmap from a byte boundary; MoveWindow / SizeWindow there
      don't move the drawing yet, and drawing past a window's right edge isn't clipped.
+   - C core: done Dec 23. Check the full machine still boots with glue.c 7 (no callback there).
    - xSysInfo: needs FindSemaphore next. Identify tools: need identify.library installed in LIBS:.
    - morosa-run on an ADF: open the disk and run its program, title shows the ADF name (MOROSA_DISK for now).
-2. Dolphin: .info icons as thumbnails (thumbnailer), Open with Morosa in the right-click menu.
+2. Dolphin and Plasma - Amiga folders look like Amiga drawers:
+   - Hide .info files: write a .hidden file in Amiga folders (Dolphin honours it; Ctrl+H shows them).
+   - .info as the icon: thumbnail plugin draws a file or drawer with the picture from its .info.
+   - MIME types and viewers: AmigaGuide (.guide, @database) with working links, Amiga text docs,
+     Installer scripts (run through Morosa's Installer), Amiga programs (done).
+   - Open with Morosa in the right-click menu.
+   - Plasma menu: morosa-run --add-to-menu PROGRAM / right-click "Add to Plasma menu" makes a .desktop
+     entry in an "Amiga" menu folder, icon converted from the program's .info.
 3. AppIcons and the tray: programs that add AppIcons / AppMenuItems show them in the system tray.
 4. Desktop widget for the Amiga layer: Plasma 6 widget first, then a MATE panel applet and a GNOME Shell
    extension, a tray icon for anything else. Shows chip and fast memory free / total (Exec.mem_stats),

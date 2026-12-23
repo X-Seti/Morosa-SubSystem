@@ -172,8 +172,9 @@
  * m68k_set_illg_instr_callback explicitly.
  */
 #ifndef M68K_ILLG_HAS_CALLBACK
-#define M68K_ILLG_HAS_CALLBACK      M68K_OPT_OFF
-#define M68K_ILLG_CALLBACK(opcode)  your_op_illg_handler_function(opcode)
+/* Morosa: ILLEGAL (4AFC) at an address the Python OS layer handles calls back into Python (glue.c) */
+#define M68K_ILLG_HAS_CALLBACK      M68K_OPT_SPECIFY_HANDLER
+#define M68K_ILLG_CALLBACK(opcode)  glue_illg(opcode)
 #endif
 
 /* If ON, CPU will call the callback when it encounters a TRAP instruction,
