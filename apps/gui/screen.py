@@ -1,4 +1,4 @@
-#this belongs in apps/gui/screen.py - Version: 24
+#this belongs in apps/gui/screen.py - Version: 25
 # X-Seti - November 17 2026 - Morosa - Morosa Machine Screen.
 
 """
@@ -522,7 +522,7 @@ class MachineScreen(QWidget):
                 p.drawText(cx, y + 4 + fm.ascent(), " | ")
                 cx += gap
 
-    def keyPressEvent(self, e) -> None:  #vers 9
+    def keyPressEvent(self, e) -> None:  #vers 10
         mod = e.modifiers()
         if e.key() in (Qt.Key.Key_Print, Qt.Key.Key_F10, Qt.Key.Key_F11, Qt.Key.Key_F12, Qt.Key.Key_ScrollLock):
             if e.isAutoRepeat():
@@ -535,6 +535,16 @@ class MachineScreen(QWidget):
                 self.toggle_vkeyboard()
             elif e.key() == Qt.Key.Key_F11:
                 self.hud = not self.hud
+                self.update()
+            elif mod & Qt.KeyboardModifier.ShiftModifier:          # Shift+F12 next disk, Ctrl+Shift+F12 previous
+                srv = getattr(self, "disk_server", None)
+                if srv is None:
+                    self.note, self.note_until = "No disk swapper in this window", time.monotonic() + 3
+                else:
+                    r = srv._handle({"cmd": "swap", "unit": 0,
+                                     "step": -1 if mod & Qt.KeyboardModifier.ControlModifier else 1})
+                    if not r.get("ok"):
+                        self.note, self.note_until = r.get("error", ""), time.monotonic() + 3
                 self.update()
             else:
                 self.capture(False)

@@ -107,9 +107,11 @@ def boot(path: str, profile_name: str = "", fps: bool = False) -> int:  #vers 2
         w.note, w.note_until = text, time.monotonic() + 3
     try:
         server = DiskServer(m, disks, p["df_write"], title, note, w)
+        w.disk_server = server                               # Shift+F12 / Ctrl+Shift+F12 in the window
         app.aboutToQuit.connect(server.close)
     except OSError as e:
         print(f"morosa-run: disk swapping from outside is off ({e})", file=sys.stderr)
-    print(f"Booting {os.path.basename(disks[0])} on '{name}' ({p['preset']}); {len(disks)} disk(s) in the swapper.",
+    print(f"Booting {os.path.basename(disks[0])} on '{name}' ({p['preset']}); {len(disks)} disk(s) in the swapper"
+          " (Shift+F12 next disk, Ctrl+Shift+F12 previous).",
           file=sys.stderr)
     return app.exec()

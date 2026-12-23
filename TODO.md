@@ -48,7 +48,7 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    Show FPS switch: turns the F12 frame counter on in every Morosa window (same flag as morosa-run --fps).
    Disk swapping in a running machine: DONE Dec 23 for Dolphin and morosa-run (apps/methods/disk_control.py,
    socket $XDG_RUNTIME_DIR/morosa/machine-PID.sock: insert, eject, swap, status). Still to do: the widget's
-   drive list with the same buttons (it uses disk_control.send / machines), and a keyboard shortcut in the game window.
+   drive list with the same buttons (it uses disk_control.send / machines). Shift+F12 / Ctrl+Shift+F12 in the game window: done.
 5. Programs and games that open their own screen: done for intuition screens (apps/gui/screen_view.py,
    F11 / Alt+Enter full screen). Next: programs that take over the hardware (games) through the full chipset.
    Hardware takeover plan (Dec 23, from Turrican 2 AGA's AmigaDOS version: Forbid, LoadView(NULL), then chips):

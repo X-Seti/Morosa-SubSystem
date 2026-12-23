@@ -1,5 +1,6 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - Shift+F12 in a machine window puts the next disk of the set in DF0:, Ctrl+Shift+F12 the previous one.
 - Dec 23 2026 - Disk swapping in a running machine: Dolphin's Amiga menu on a disk has Insert in the running Amiga (DF0: / DF1:), Swap to the next disk and Eject DF0:; morosa-run --insert, --swap (--prev), --eject, --disks (--unit N). A booted machine listens on $XDG_RUNTIME_DIR/morosa/machine-PID.sock (apps/methods/disk_control.py); the game window shows each change. A disk change takes the old disk out for half a second, as on a real drive. --insert with no machine running boots the disk.
 - Dec 23 2026 - Fixed: .adz (gzipped) disks are unpacked when they go in a drive; they stay write-protected.
 - Dec 23 2026 - morosa-run --install and --uninstall refresh the KDE menu cache and close Dolphin (politely first, then forced), so the Amiga menu shows the next time Dolphin opens.
