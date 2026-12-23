@@ -159,7 +159,7 @@ def find_roms(kind: str, folders: list) -> tuple:  #vers 3
                 ok = size == 0x80000 if kind == "CD32" else (size == 0x40000 and 1.0 <= ver < 3.0
                                                              and "cdtv-cr" not in low)
                 if ok:
-                    ext.append(((_clean(low), "[!]" in low, ver), p))
+                    ext.append(((_clean(low), ver, "[!]" in low), p))
                 continue
             if size in (0x40000, 0x80000) and v == ((40, 60) if kind == "CD32" else (34, 5)):
                 ks.append(((_clean(low), "[!]" in low, tag in low, "a500" in low), p))
