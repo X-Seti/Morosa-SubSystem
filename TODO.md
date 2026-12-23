@@ -47,6 +47,13 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    Show FPS switch: turns the F12 frame counter on in every Morosa window (same flag as morosa-run --fps).
 5. Programs and games that open their own screen: done for intuition screens (apps/gui/screen_view.py,
    F11 / Alt+Enter full screen). Next: programs that take over the hardware (games) through the full chipset.
+   Hardware takeover plan (Dec 23, from Turrican 2 AGA's AmigaDOS version: Forbid, LoadView(NULL), then chips):
+   - LoadView(NULL) / OwnBlitter / a write to COP1LC or DMACON switches the program into takeover mode.
+   - Attach apps/hardware's Agnus (copper, blitter), Lisa, Paula, CIAs to the bus window 0xDFF000 / 0xBFxxxx,
+     with the first 2 MB of the bus as chip RAM (same layout as the full machine).
+   - Interrupts: Paula's levels go to the C core's irq line; the program's own vectors at 0x64-0x7C are used.
+   - Agnus's frames shown in a resizable screen window (F11 full screen); keyboard and joystick through CIA-A / ports.
+   - Leaving: LoadView(old view) / Permit hands the display back to Intuition.
 5b. Modern controllers, USB and Bluetooth (today the joystick is keyboard keys only, Settings > Game ports):
    - Read pads through SDL3's gamepad API (one mapping database for Xbox, PlayStation, Switch, 8BitDo and the rest),
      evdev as the fallback; hot-plug, so a pad switched on mid-game just appears.
