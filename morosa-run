@@ -155,7 +155,7 @@ def install_disk(path: str, tty: bool) -> int:  #vers 1
     rc = extract_disk(path, tty, os.path.join(games, os.path.splitext(os.path.basename(path))[0]))
     if rc == 0:
         print(f"Installed: SYS:Games/{os.path.splitext(os.path.basename(path))[0]}")
-        if not tty:
+        if not tty and (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
             from PyQt6.QtWidgets import QApplication, QMessageBox
             app = QApplication.instance() or QApplication(sys.argv[:1])
             QMessageBox.information(None, "Morosa", f"{os.path.basename(path)} is installed in SYS:Games on the "
