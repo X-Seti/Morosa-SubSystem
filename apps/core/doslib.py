@@ -1,4 +1,4 @@
-#this belongs in apps/core/doslib.py - Version: 1
+#this belongs in apps/core/doslib.py - Version: 2
 # X-Seti - November 17 2026 - Morosa - Morosa dos.library.
 
 """
@@ -151,10 +151,15 @@ class Dos(DosList, DosMatch, DosVars):
     def set_err(self, n: int) -> None:  #vers 1
         self.bus.w32(self.m.process + 148, n)
 
-    def host(self, name: str) -> str:  #vers 1
-        """Host path for an Amiga name; relative names follow the current lock."""
+    def host(self, name: str) -> str:  #vers 2
+        """Host path for an Amiga name; relative names follow the current lock. PROGDIR: is the program's folder."""
         if name.lower() in ("nil:", "*", "console:"):
             return os.devnull
+        if name.lower().startswith("progdir:") and "progdir" not in self.shell.vols:
+            if not self.progdir or self.progdir.lower().startswith("progdir:"):
+                return ""
+            rest = name[8:]
+            name = self.progdir + rest if self.progdir.endswith(":") else self.progdir + ("/" + rest if rest else "")
         return self.shell.to_host(self._abs(name))
 
     def _h(self, bptr):  #vers 1

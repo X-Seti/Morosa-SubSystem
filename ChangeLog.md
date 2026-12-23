@@ -1,5 +1,9 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - Fixed: a program's own screen showed only grey with empty boxes (SysInfo). Windows on a program's own screen now draw straight onto it, as on a real Amiga; what a window covers comes back when it closes.
+- Dec 23 2026 - Gadgets given when a window opens (NewWindow.FirstGadget, WA_Gadgets) are attached and drawn; SysInfo's Memory window buttons work.
+- Dec 23 2026 - Screen window title shows the program's name (and its ADF, when there is one), then the screen's own title. Colour changes redraw the screen window.
+- Dec 23 2026 - OS layer: libraries are also found from the name given, PROGDIR:libs/ and PROGDIR: (xSysInfo, Identify). Allocate / Deallocate.
 - Dec 22 2026 - morosa-run: runs an Amiga program on the Linux desktop without a Workbench. Text goes to the terminal, or a console window when there is none. PROGDIR: is the program's folder. Refuses libraries and devices; clear messages for files that aren't Amiga programs and for calls Morosa doesn't have yet.
 - Dec 22 2026 - morosa-run --install: Amiga programs (files starting 00 00 03 F3) open with Morosa from the file manager (MIME type application/x-amiga-executable, .desktop handler, ~/.local/bin/morosa-run). --uninstall removes it; --binfmt shows the root-only step for running them straight from a terminal.
 - Dec 22 2026 - A program's own screen opens as one resizable window, aspect ratio kept, F11 or Alt+Enter for full screen. Clicks and keys go to the Amiga window under the pointer.

@@ -17,6 +17,7 @@ Morosa exec.library - memory, lists, libraries, messages and tasks for natively 
 # Exec.call
 # Exec.cstr
 # Exec.f_AddHead
+# Exec.f_Allocate
 # Exec.f_AddPort
 # Exec.f_AddIntServer
 # Exec.f_AddResource
@@ -324,6 +325,49 @@ class Exec(Devices):
         for k, v in list(getattr(self, "resources", {}).items()):
             if v == self.cpu.a[1]:
                 del self.resources[k]
+
+    def f_Allocate(self):  #vers 1
+        """Take size bytes from a MemHeader's chunk list (first fit, 8-byte rounded); D0 = block or 0."""
+        b, cpu = self.bus, self.cpu
+        mh, size = cpu.a[0], (cpu.d[0] + 7) & ~7
+        cpu.d[0] = 0
+        if not size or b.r32(mh + 28) < size:
+            return
+        prev, chunk = mh + 16, b.r32(mh + 16)
+        while chunk:
+            nxt, n = b.r32(chunk), b.r32(chunk + 4)
+            if n >= size:
+                if n == size:
+                    b.w32(prev, nxt)
+                else:
+                    rest = chunk + size
+                    b.w32(rest, nxt)
+                    b.w32(rest + 4, n - size)
+                    b.w32(prev, rest)
+                b.w32(mh + 28, b.r32(mh + 28) - size)
+                cpu.d[0] = chunk
+                return
+            prev, chunk = chunk, nxt
+
+    def f_Deallocate(self):  #vers 1
+        """Give a block back to a MemHeader, merging with neighbouring free chunks."""
+        b, cpu = self.bus, self.cpu
+        mh, block, size = cpu.a[0], cpu.a[1] & ~7, (cpu.d[0] + (cpu.a[1] & 7) + 7) & ~7
+        if not block or not size:
+            return
+        prev, chunk = mh + 16, b.r32(mh + 16)
+        while chunk and chunk < block:
+            prev, chunk = chunk, b.r32(chunk)
+        b.w32(block, chunk)
+        b.w32(block + 4, size)
+        if chunk and block + size == chunk:                   # merge with the next chunk
+            b.w32(block, b.r32(chunk))
+            b.w32(block + 4, size + b.r32(chunk + 4))
+        b.w32(prev, block)
+        if prev != mh + 16 and prev + b.r32(prev + 4) == block:   # merge with the previous chunk
+            b.w32(prev + 4, b.r32(prev + 4) + b.r32(block + 4))
+            b.w32(prev, b.r32(block))
+        b.w32(mh + 28, b.r32(mh + 28) + size)
 
     def f_SuperState(self):  #vers 1
         self.cpu.d[0] = self.cpu.a[7]

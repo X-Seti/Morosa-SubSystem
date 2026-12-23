@@ -11,7 +11,10 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
 1. morosa-run and the Amiga program file type - done Dec 22. Tested with SysInfo 4.4 (own screen, gadgets, memory window).
    - No-terminal programs that read input get end-of-file; add an input line to the console window.
    - Screen views: menus (right button), screen title bar, screen depth gadgets not drawn yet.
-   - Real layers: windows on a custom screen are drawn over the screen bitmap, not clipped into it.
+   - Windows on a program's own screen share its bitmap from a byte boundary; MoveWindow / SizeWindow there
+     don't move the drawing yet, and drawing past a window's right edge isn't clipped.
+   - xSysInfo: needs FindSemaphore next. Identify tools: need identify.library installed in LIBS:.
+   - morosa-run on an ADF: open the disk and run its program, title shows the ADF name (MOROSA_DISK for now).
 2. Dolphin: .info icons as thumbnails (thumbnailer), Open with Morosa in the right-click menu.
 3. AppIcons and the tray: programs that add AppIcons / AppMenuItems show them in the system tray.
 4. Desktop widget for the Amiga layer: Plasma 6 widget first, then a MATE panel applet and a GNOME Shell

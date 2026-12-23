@@ -1,4 +1,4 @@
-#this belongs in apps/core/machine.py - Version: 3
+#this belongs in apps/core/machine.py - Version: 4
 # X-Seti - November 17 2026 - Morosa - Morosa Machine.
 
 """
@@ -18,6 +18,7 @@ Morosa Machine - memory, CPU, ExecBase, libraries and a process; runs hunk execu
 # Machine.boot
 # Machine.find_task
 # Machine.finish
+# Machine.library_path
 # Machine.load_disk_library
 # Machine.make_process
 # Machine.open_library
@@ -209,19 +210,35 @@ class Machine:
                 cpu.pc = cpu.pop32()
         return h
 
-    def open_library(self, name: str, version: int) -> int:  #vers 1
+    def open_library(self, name: str, version: int) -> int:  #vers 2
+        full = name
         n = name[:-8] if name.endswith(".library") else name
         n = n.rsplit(":", 1)[-1].rsplit("/", 1)[-1]
         if n in self.libs:
             return self.libs[n]
         if n not in _LVO:
-            return self.load_disk_library(n)
+            return self.load_disk_library(n, full)
         return self.add_library(n, 47)
 
-    def load_disk_library(self, n: str) -> int:  #vers 1
-        """Load LIBS:<n>.library, build its base from the RomTag and call its Open."""
-        path = self.dos.host("libs:" + n + ".library")
-        if not os.path.isfile(path):
+    def library_path(self, n: str, full: str = "") -> str:  #vers 1
+        """Host file of a disk library: the name as given, then LIBS:, PROGDIR:libs/, PROGDIR:."""
+        tries = []
+        if full and (":" in full or "/" in full):
+            tries.append(full)
+        tries += ["libs:" + n + ".library", "progdir:libs/" + n + ".library", "progdir:" + n + ".library"]
+        for t in tries:
+            try:
+                path = self.dos.host(t)
+            except Exception:
+                continue
+            if path and os.path.isfile(path):
+                return path
+        return ""
+
+    def load_disk_library(self, n: str, full: str = "") -> int:  #vers 2
+        """Load a disk library (see library_path), build its base from the RomTag and call its Open."""
+        path = self.library_path(n, full)
+        if not path:
             return 0
         data = open(path, "rb").read()
         if not morosa_hunk.is_hunk(data):

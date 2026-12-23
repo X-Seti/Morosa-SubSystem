@@ -84,6 +84,7 @@ class Display(QObject):
     def __init__(self, parent=None):  #vers 1
         super().__init__(parent)
         self.machine, self.views, self.screen_views = None, {}, {}
+        self.app_name, self.disk_name = "", ""              # shown in screen window titles
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._sync)
         self.ask.connect(self._ask)
@@ -135,8 +136,7 @@ class Display(QObject):
                 self.screen_views[s] = view
                 w, h = b.r16(s + 12), b.r16(s + 14)
                 view.pix = (2 if w <= 320 else 1, 2 if h <= 256 else 1)
-                title = m.exec.cstr(b.r32(s + 22)) if b.r32(s + 22) else ""
-                view.setWindowTitle(title or "Amiga screen")
+                view.setWindowTitle(view.title_text())
                 view.resize(w * view.pix[0], h * view.pix[1])
                 view.show()
             view.compose()

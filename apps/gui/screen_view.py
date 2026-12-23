@@ -1,4 +1,4 @@
-#this belongs in apps/gui/screen_view.py - Version: 1
+#this belongs in apps/gui/screen_view.py - Version: 2
 # X-Seti - December 22 2026 - Morosa - Morosa custom screen view.
 
 """
@@ -22,6 +22,7 @@ full screen. Mouse and keys go to the Amiga window under the pointer, in that wi
 # ScreenView.mousePressEvent
 # ScreenView.mouseReleaseEvent
 # ScreenView.paintEvent
+# ScreenView.title_text
 # ScreenView.toggle_full_screen
 
 from PyQt6.QtCore import QRect, Qt
@@ -47,15 +48,18 @@ class ScreenView(QWidget):
         self.setMinimumSize(160, 100)
 
     # ---- picture ----
-    def compose(self, force: bool = False) -> None:  #vers 1
+    def compose(self, force: bool = False) -> None:  #vers 2
         """Rebuild the picture when the screen or any of its windows changed."""
         m = self.display.machine
         b, g, it = m.bus, m.owners["graphics"], m.owners["intuition"]
         s = self.scr
         vp = s + 44
-        wins = [w for w in it.windows if b.r32(w + 46) == s]
+        # windows that draw straight onto the screen (Intuition._share_screen) are already in its bitmap
+        wins = [w for w in it.windows if b.r32(w + 46) == s and w not in it.behind]
         bms = [b.r32(s + 84 + 4)] + [b.r32(b.r32(w + 50) + 4) for w in wins]
-        st = tuple(g.stamp(bm) for bm in bms) + tuple((b.r16(w + 4), b.r16(w + 6)) for w in wins)
+        pal = tuple(sorted(g._pal(vp).items()))
+        st = (tuple(g.stamp(bm) for bm in bms) + tuple((b.r16(w + 4), b.r16(w + 6)) for w in wins)
+              + (pal, self.title_text()))
         if st == self.stamp and not force:
             return
         self.stamp = st
@@ -74,7 +78,19 @@ class ScreenView(QWidget):
             p.drawImage(b.r16(win + 4), b.r16(win + 6), wimg)
         p.end()
         self.img = img
+        self.setWindowTitle(self.title_text())
         self.update()
+
+    def title_text(self) -> str:  #vers 1
+        """Program name (and the ADF it came from), then the screen's own title when it has one."""
+        m = self.display.machine
+        b = m.bus
+        name = self.display.app_name or "Amiga screen"
+        if self.display.disk_name:
+            name += f" ({self.display.disk_name})"
+        t = b.r32(self.scr + 22) or b.r32(self.scr + 26)       # Title, then DefaultTitle
+        title = m.exec.cstr(t).strip() if t else ""
+        return f"{name} - {title}" if title and title != name else name
 
     def _box(self) -> QRect:  #vers 1
         """Where the picture sits in the widget: as large as fits, aspect ratio kept, centred."""

@@ -160,6 +160,9 @@ def main(argv: list) -> int:  #vers 1
     m = mm.Machine(shell, opts["cpu"], out=out, inp=inp)
     m.dos.progdir = "PROGDIR:"
     display = Display()
+    display.app_name = name
+    disk = os.environ.get("MOROSA_DISK", "")
+    display.disk_name = os.path.basename(disk)
     display.attach(m)
 
     result = {}

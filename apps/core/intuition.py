@@ -1,4 +1,4 @@
-#this belongs in apps/core/intuition.py - Version: 2
+#this belongs in apps/core/intuition.py - Version: 3
 # X-Seti - November 17 2026 - Morosa - Morosa intuition.library.
 
 """
@@ -8,9 +8,13 @@ Morosa intuition.library - screens, windows and IDCMP messages; each window owns
 ##Methods list -
 # Intuition
 # Intuition._alloc_port
+# Intuition._first_gadgets
 # Intuition._public
+# Intuition._restore_behind
 # Intuition._screen
+# Intuition._share_screen
 # Intuition._tags
+# Intuition._title
 # Intuition._window
 # Intuition._wb_screen
 # Intuition.f_ActivateWindow
@@ -68,6 +72,7 @@ class Intuition(Gadgets):
         self.wb = 0
         self.front = 0
         self.pressed = None
+        self.behind = {}                                  # window -> screen area it covers
 
     def fill_base(self, base: int) -> None:  #vers 1
         """IntuitionBase: the Workbench screen is the first and active screen."""
@@ -169,7 +174,7 @@ class Intuition(Gadgets):
             self.wb = self._screen(640, 256, 2, "Workbench Screen")
         return self.wb
 
-    def _window(self, x, y, w, h, title, scr, idcmp, flags, pens=(0, 1), minmax=(0, 0, 0, 0)) -> int:  #vers 2
+    def _window(self, x, y, w, h, title, scr, idcmp, flags, pens=(0, 1), minmax=(0, 0, 0, 0)) -> int:  #vers 3
         b, ex = self.bus, self.ex
         gfx = self.m.owners["graphics"]
         win = ex.alloc(WINDOW_SIZE)
@@ -189,12 +194,15 @@ class Intuition(Gadgets):
         b.w8(win + 99, pens[1])
         self._title(win, title)
         bm = ex.alloc(40)
-        bpr = ((w + 15) >> 4) << 1
-        b.w16(bm, bpr)
-        b.w16(bm + 2, h)
-        b.w8(bm + 5, depth)
-        for i in range(min(depth, 8)):
-            b.w32(bm + 8 + 4 * i, ex.alloc(bpr * h + 8))
+        if scr != self.wb and b.r32(scr + 88):
+            self._share_screen(bm, scr, win, x, y, w, h)  # a program's own screen: draw straight onto it
+        else:
+            bpr = ((w + 15) >> 4) << 1
+            b.w16(bm, bpr)
+            b.w16(bm + 2, h)
+            b.w8(bm + 5, depth)
+            for i in range(min(depth, 8)):
+                b.w32(bm + 8 + 4 * i, ex.alloc(bpr * h + 8))
         rp = ex.alloc(100)
         self.cpu.a[1] = rp
         gfx.f_InitRastPort()
@@ -211,6 +219,48 @@ class Intuition(Gadgets):
         self.windows.append(win)
         self._public()
         return win
+
+    def _share_screen(self, bm: int, scr: int, win: int, x: int, y: int, w: int, h: int) -> None:  #vers 1
+        """Make bm a view into the screen's bitmap at the window's place, as layers do on a real Amiga.
+        What was under the window is kept and comes back when it closes (like a smart refresh window);
+        the window's area starts cleared to pen 0."""
+        b = self.bus
+        sbm = b.r32(scr + 88)
+        sbpr, srows, depth = b.r16(sbm), b.r16(sbm + 2), b.r8(sbm + 5)
+        x, y = max(0, min(x, sbpr * 8 - 1)), max(0, min(y, srows - 1))
+        xb, xe = x >> 3, min(sbpr, (x + w + 7) >> 3)
+        rows = max(0, min(h, srows - y))
+        b.w16(bm, sbpr)                                    # same row length: offsets line up with the screen
+        b.w16(bm + 2, rows)
+        b.w8(bm + 5, depth)
+        saved = []
+        for i in range(min(depth, 8)):
+            pl = b.r32(sbm + 8 + 4 * i)
+            if not pl:
+                continue
+            start = pl + y * sbpr + xb
+            b.w32(bm + 8 + 4 * i, start)
+            area = [bytes(b.ram[start + r * sbpr:start + r * sbpr + xe - xb]) for r in range(rows)]
+            saved.append((start, area))
+            for r in range(rows):
+                b.ram[start + r * sbpr:start + r * sbpr + xe - xb] = bytes(xe - xb)
+        self.behind[win] = (sbpr, saved)
+
+    def _restore_behind(self, win: int) -> None:  #vers 1
+        """Put back what a window on a program's own screen covered."""
+        sbpr, saved = self.behind.pop(win, (0, []))
+        ram = self.bus.ram
+        for start, area in saved:
+            for r, row in enumerate(area):
+                ram[start + r * sbpr:start + r * sbpr + len(row)] = row
+
+    def _first_gadgets(self, win: int, first: int) -> None:  #vers 1
+        """Gadgets given when the window opens (NewWindow.FirstGadget or WA_Gadgets): link and draw them."""
+        if not win or not first:
+            return
+        self._link_gadgets(win, first, 0xFFFF, -1)
+        for g in list(self._gadgets(win)):
+            self._draw_gadget(win, g)
 
     def _title(self, win: int, title: str) -> None:  #vers 1
         old = self.bus.r32(win + 32)
@@ -320,7 +370,7 @@ class Intuition(Gadgets):
         pass
 
     # ---- windows ----
-    def f_OpenWindow(self):  #vers 1
+    def f_OpenWindow(self):  #vers 2
         cpu, b = self.cpu, self.bus
         nw = cpu.a[0]
         scr = b.r32(nw + 30) or self._wb_screen()
@@ -328,16 +378,17 @@ class Intuition(Gadgets):
         cpu.d[0] = self._window(b.r16(nw), b.r16(nw + 2), b.r16(nw + 4), b.r16(nw + 6), title, scr,
                                 b.r32(nw + 10), b.r32(nw + 14), (b.r8(nw + 8), b.r8(nw + 9)),
                                 (b.r16(nw + 38), b.r16(nw + 40), b.r16(nw + 42), b.r16(nw + 44)))
+        self._first_gadgets(cpu.d[0], b.r32(nw + 18))
 
-    def f_OpenWindowTagList(self):  #vers 1
+    def f_OpenWindowTagList(self):  #vers 2
         cpu, b = self.cpu, self.bus
         nw, t = cpu.a[0], self._tags(cpu.a[1])
         g = lambda i, d: t.get(WA + i, d)
         if nw:
             d = dict(x=b.r16(nw), y=b.r16(nw + 2), w=b.r16(nw + 4), h=b.r16(nw + 6), idcmp=b.r32(nw + 10),
-                     flags=b.r32(nw + 14), title=b.r32(nw + 26), scr=b.r32(nw + 30))
+                     flags=b.r32(nw + 14), title=b.r32(nw + 26), scr=b.r32(nw + 30), gads=b.r32(nw + 18))
         else:
-            d = dict(x=0, y=0, w=200, h=100, idcmp=0, flags=0, title=0, scr=0)
+            d = dict(x=0, y=0, w=200, h=100, idcmp=0, flags=0, title=0, scr=0, gads=0)
         scr = g(13, d["scr"]) or self._wb_screen()
         sw, sh = b.r16(scr + 12), b.r16(scr + 14)
         w, h = g(3, d["w"]), g(4, d["h"])
@@ -356,13 +407,15 @@ class Intuition(Gadgets):
         tt = g(11, d["title"])
         cpu.d[0] = self._window(g(1, d["x"]), g(2, d["y"]), w, h, self.ex.cstr(tt) if tt else "", scr,
                                 g(7, d["idcmp"]), flags)
+        self._first_gadgets(cpu.d[0], g(9, d["gads"]))           # WA_Gadgets
 
-    def f_CloseWindow(self):  #vers 2
+    def f_CloseWindow(self):  #vers 3
         win = self.cpu.a[0]
         b = self.bus
         if win in self.windows:
             self.windows.remove(win)
         self._public()
+        self._restore_behind(win)
         scr = b.r32(win + 46)
         prev = scr + 4
         while b.r32(prev) not in (0, win):

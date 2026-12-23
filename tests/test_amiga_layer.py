@@ -217,6 +217,62 @@ class OsLayer(unittest.TestCase):
         ex.f_RemIntServer()
         self.assertEqual(ex.int_servers[5], [])
 
+    def test_window_on_own_screen_draws_onto_it(self):
+        m = _machine()
+        it, b, g = m.owners["intuition"], m.bus, m.owners["graphics"]
+        scr = it._screen(320, 200, 3, "Game")
+        sbm = b.r32(scr + 88)
+        plane0 = b.r32(sbm + 8)
+        b.w8(plane0 + 10 * 40 + 2, 0xFF)                 # something on the screen under the window
+        win = it._window(16, 10, 64, 20, "", scr, 0, 0x800)
+        self.assertEqual(b.r8(plane0 + 10 * 40 + 2), 0)  # cleared under the new window
+        rp = b.r32(win + 50)
+        g._put(b.r32(rp + 4), 0, 0, 1)                   # the window's top-left pixel...
+        self.assertEqual(b.r8(plane0 + 10 * 40 + 2), 0x80)   # ...is the screen's pixel at (16, 10)
+        m.cpu.a[0] = win
+        it.f_CloseWindow()
+        self.assertEqual(b.r8(plane0 + 10 * 40 + 2), 0xFF)   # what was under it is back
+
+    def test_newwindow_gadgets_attached(self):
+        m = _machine()
+        it, b = m.owners["intuition"], m.bus
+        g = m.exec.alloc(44)
+        for off, v in ((4, 5), (6, 5), (8, 20), (10, 10)):
+            b.w16(g + off, v)
+        nw = m.exec.alloc(48)
+        for off, v in ((0, 0), (2, 0), (4, 100), (6, 50)):
+            b.w16(nw + off, v)
+        b.w32(nw + 10, 0x40)
+        b.w32(nw + 18, g)
+        m.cpu.a[0] = nw
+        it.f_OpenWindow()
+        self.assertEqual(b.r32(m.cpu.d[0] + 62), g)
+
+    def test_allocate_deallocate(self):
+        m = _machine()
+        ex, b = m.exec, m.bus
+        mh, mem = ex.alloc(32), ex.alloc(256)
+        b.w32(mh + 16, mem)
+        b.w32(mem, 0)
+        b.w32(mem + 4, 256)
+        b.w32(mh + 28, 256)
+        m.cpu.a[0], m.cpu.d[0] = mh, 100
+        ex.f_Allocate()
+        a1 = m.cpu.d[0]
+        self.assertEqual((a1, b.r32(mh + 28)), (mem, 256 - 104))
+        m.cpu.a[0], m.cpu.a[1], m.cpu.d[0] = mh, a1, 100
+        ex.f_Deallocate()
+        self.assertEqual((b.r32(mh + 16), b.r32(mem + 4), b.r32(mh + 28)), (mem, 256, 256))
+
+    def test_library_from_program_folder(self):
+        m = _machine()
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "libs"))
+        with open(os.path.join(d, "libs", "foo.library"), "wb") as f:
+            f.write(b"x")
+        m.dos.shell.vols["progdir"] = d
+        self.assertEqual(m.library_path("foo"), os.path.join(d, "libs", "foo.library"))
+
 
 @unittest.skipUnless(os.environ.get("MOROSA_SLOW_TESTS"), "set MOROSA_SLOW_TESTS=1 to run SysInfo")
 class SysInfoRuns(unittest.TestCase):
