@@ -1,4 +1,4 @@
-#this belongs in apps/methods/amiga_filetype.py - Version: 4
+#this belongs in apps/methods/amiga_filetype.py - Version: 5
 # X-Seti - December 22 2026 - Morosa - Amiga program file type for the Linux desktop.
 
 """
@@ -13,11 +13,13 @@ binfmt_misc (running Amiga programs straight from a terminal) needs root, so onl
 # install
 # is_amiga_program
 # kind
+# restart_dolphin
 # uninstall
 
 import os
 import shutil
 import subprocess
+import time
 
 HUNK_HEADER = b"\x00\x00\x03\xf3"
 MIME_TYPE = "application/x-amiga-executable"
@@ -152,7 +154,7 @@ def is_amiga_program(path: str) -> bool:  #vers 1
     return kind(path) == "program"
 
 
-def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 4
+def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 5
     """Register the file type for this user; returns lines describing what was done."""
     data = _data_home()
     done = []
@@ -187,17 +189,43 @@ def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 4
         done.append(f"Command -> {link}")
     for cmd in (["update-mime-database", os.path.join(data, "mime")],
                 ["update-desktop-database", app_dir],
-                ["xdg-mime", "default", "morosa-run.desktop", MIME_TYPE],
-                ["kbuildsycoca6"]):
+                ["xdg-mime", "default", "morosa-run.desktop", MIME_TYPE]):
         if shutil.which(cmd[0]):
             run(cmd, check=False)
             done.append("Ran " + " ".join(cmd))
         else:
             done.append(f"Skipped {cmd[0]} (not installed)")
+    done += restart_dolphin(run)
     return done
 
 
-def uninstall(run=subprocess.run) -> list:  #vers 2
+def restart_dolphin(run=subprocess.run, sleep=time.sleep) -> list:  #vers 1
+    """Dolphin keeps the menus it found when it started: refresh KDE's cache and quit every Dolphin
+    (politely, then pkill, then pkill -9) so the Amiga menu loads when it is opened again."""
+    def quiet(cmd):
+        try:
+            return run(cmd, check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except TypeError:                       # a stand-in run without those arguments (tests)
+            return run(cmd, check=False)
+
+    done = []
+    if shutil.which("kbuildsycoca6"):
+        quiet(["kbuildsycoca6"])
+        done.append("Refreshed the KDE menu cache")
+    if not shutil.which("pgrep") or getattr(quiet(["pgrep", "-x", "dolphin"]), "returncode", 1) != 0:
+        return done
+    if shutil.which("kquitapp6"):
+        quiet(["kquitapp6", "dolphin"])
+    for sig in ("-TERM", "-KILL"):
+        sleep(1)
+        if getattr(quiet(["pgrep", "-x", "dolphin"]), "returncode", 1) != 0:
+            break
+        quiet(["pkill", sig, "-x", "dolphin"])
+    done.append("Closed Dolphin - open it again to see the Amiga menu")
+    return done
+
+
+def uninstall(run=subprocess.run) -> list:  #vers 3
     data = _data_home()
     done = []
     for p in (os.path.join(data, "mime", "packages", "morosa-amiga.xml"),
@@ -212,6 +240,7 @@ def uninstall(run=subprocess.run) -> list:  #vers 2
                 ["update-desktop-database", os.path.join(data, "applications")]):
         if shutil.which(cmd[0]):
             run(cmd, check=False)
+    done += restart_dolphin(run)
     return done
 
 
