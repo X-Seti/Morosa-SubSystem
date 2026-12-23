@@ -1,4 +1,4 @@
-#this belongs in apps/gui/screen_view.py - Version: 2
+#this belongs in apps/gui/screen_view.py - Version: 3
 # X-Seti - December 22 2026 - Morosa - Morosa custom screen view.
 
 """
@@ -11,6 +11,7 @@ full screen. Mouse and keys go to the Amiga window under the pointer, in that wi
 ##Methods list -
 # ScreenView
 # ScreenView._box
+# ScreenView._force_close
 # ScreenView._send
 # ScreenView._target
 # ScreenView._to_screen
@@ -25,7 +26,7 @@ full screen. Mouse and keys go to the Amiga window under the pointer, in that wi
 # ScreenView.title_text
 # ScreenView.toggle_full_screen
 
-from PyQt6.QtCore import QRect, Qt
+from PyQt6.QtCore import QRect, Qt, QTimer
 from PyQt6.QtGui import QColor, QImage, QPainter
 from PyQt6.QtWidgets import QWidget
 
@@ -42,6 +43,7 @@ class ScreenView(QWidget):
         self.display, self.scr = display, scr
         self.img, self.stamp = None, None
         self.held = None                                  # window that got the last button press
+        self.closing = False                              # set once [X] has stopped the program
         self.pix = (1, 1)                                 # pixel shape: lores and non-laced pixels are wide or tall
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -170,18 +172,28 @@ class ScreenView(QWidget):
         else:
             self.showFullScreen()
 
-    def closeEvent(self, ev) -> None:  #vers 1
-        """Ask the program's windows to close; a program that cannot be asked is stopped."""
+    def closeEvent(self, ev) -> None:  #vers 2
+        """[X]: ask the program's windows to close; if it is still running 1.5 seconds later, stop it."""
         m = self.display.machine
-        if m is None:
+        if m is None or self.closing:
             ev.accept()
             return
         b, it = m.bus, m.owners["intuition"]
         wins = [w for w in it.windows if b.r32(w + 46) == self.scr]
-        if any(b.r32(w + 82) & IDCMP_CLOSEWINDOW for w in wins):
-            for w in wins:
-                m.events.put(lambda w=w: it.post(w, IDCMP_CLOSEWINDOW))
+        asked = [w for w in wins if b.r32(w + 82) & IDCMP_CLOSEWINDOW]
+        for w in asked:
+            m.events.put(lambda w=w: it.post(w, IDCMP_CLOSEWINDOW))
+        if asked:
             ev.ignore()
+            QTimer.singleShot(1500, self._force_close)
             return
-        m.abort = True
+        self._force_close()
         ev.accept()
+
+    def _force_close(self) -> None:  #vers 1
+        """Stop the program if it hasn't quit, and close this window."""
+        m = self.display.machine
+        if m is not None and self.scr in m.owners["intuition"].screens:
+            m.abort = True
+        self.closing = True
+        self.close()

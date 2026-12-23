@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#this belongs in root /morosa-run - Version: 1
+#this belongs in root /morosa-run - Version: 2
 # X-Seti - December 22 2026 - Morosa - Run one Amiga program on the Linux desktop.
 
 """
@@ -25,6 +25,7 @@ PROGDIR: is the program's folder, and the current folder is where morosa-run was
 # parse
 
 import os
+import signal
 import sys
 import threading
 
@@ -100,7 +101,7 @@ class Console:
         self.view.insertPlainText(text.replace("\r", ""))
 
 
-def main(argv: list) -> int:  #vers 1
+def main(argv: list) -> int:  #vers 2
     opts = parse(argv)
     exe = os.path.realpath(__file__)
     tty = sys.stdout.isatty()
@@ -198,13 +199,21 @@ def main(argv: list) -> int:  #vers 1
             return
         app.quit()
 
+    def interrupted(*_args):
+        """Ctrl+C in the terminal: stop the program cleanly instead of breaking out of Qt."""
+        m.abort = True
+        result.setdefault("error", "")
+
+    signal.signal(signal.SIGINT, interrupted)
     timer = QTimer()
-    timer.timeout.connect(check)
+    timer.timeout.connect(check)                          # also gives Python a moment to see Ctrl+C
     timer.start(100)
     app.exec()
     m.abort = True
-    if "error" in result and result["error"]:
+    if result.get("error"):
         return 20
+    if m.abort and "rc" not in result:
+        return 130 if tty else 0                          # stopped by Ctrl+C or [X]
     return result.get("rc", 0) & 0xFF
 
 
