@@ -1,10 +1,10 @@
-#this belongs in apps/methods/amiga_filetype.py - Version: 1
+#this belongs in apps/methods/amiga_filetype.py - Version: 2
 # X-Seti - December 22 2026 - Morosa - Amiga program file type for the Linux desktop.
 
 """
 Morosa Amiga file type - recognises Amiga programs (hunk files, which start 00 00 03 F3) and
 registers them with the desktop: a MIME type, a .desktop handler that opens them with morosa-run,
-and the default-application link. Everything goes in the user's own folders; nothing needs sudo.
+and the default-application link, plus Dolphin's right-click Amiga menu for programs and ADF disks. Everything goes in the user's own folders; nothing needs sudo.
 binfmt_misc (running Amiga programs straight from a terminal) needs root, so only the command is shown.
 """
 
@@ -53,6 +53,76 @@ def _data_home() -> str:
     return os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
 
 
+DISK_DESKTOP = """[Desktop Entry]
+Type=Application
+Name=Morosa Amiga disk
+GenericName=Amiga disk runner
+Comment=Boot Amiga disks with Morosa
+Exec={exe} %f
+Icon={icon}
+Terminal=false
+NoDisplay=true
+MimeType=application/x-amiga-disk-format;
+Categories=System;Emulator;
+"""
+
+# Dolphin right-click: an "Amiga" submenu (Plasma 6 reads ~/.local/share/kio/servicemenus/, files must be executable)
+MENU_DISK = """[Desktop Entry]
+Type=Service
+MimeType=application/x-amiga-disk-format;
+Actions=boot;bootwith;extract;setmachine;
+X-KDE-Submenu=Amiga
+X-KDE-Priority=TopLevel
+Icon={icon}
+
+[Desktop Action boot]
+Name=Boot disk
+Icon=media-floppy
+Exec={exe} %f
+
+[Desktop Action bootwith]
+Name=Boot disk with...
+Icon=computer
+Exec={exe} --choose-profile %f
+
+[Desktop Action extract]
+Name=Extract disk here
+Icon=archive-extract
+Exec={exe} --extract %f
+
+[Desktop Action setmachine]
+Name=Set default machine for disks...
+Icon=configure
+Exec={exe} --set-disk-profile
+"""
+
+MENU_PROGRAM = """[Desktop Entry]
+Type=Service
+MimeType=application/x-amiga-executable;
+Actions=run;runfps;terminal;
+X-KDE-Submenu=Amiga
+X-KDE-Priority=TopLevel
+Icon={icon}
+
+[Desktop Action run]
+Name=Run
+Icon=media-playback-start
+Exec={exe} %f
+
+[Desktop Action runfps]
+Name=Run with FPS counter
+Icon=speedometer
+Exec={exe} --fps %f
+
+[Desktop Action terminal]
+Name=Run in a terminal
+Icon=utilities-terminal
+Exec={exe} --terminal %f
+"""
+
+MENU_FILES = {"morosa-amiga-disk.desktop": MENU_DISK, "morosa-amiga-program.desktop": MENU_PROGRAM}
+
+
 def kind(path: str) -> str:  #vers 1
     """'program', 'library' (a hunk file meant to be opened, not run), or '' when it isn't an Amiga hunk file."""
     try:
@@ -69,7 +139,7 @@ def is_amiga_program(path: str) -> bool:  #vers 1
     return kind(path) == "program"
 
 
-def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 1
+def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 2
     """Register the file type for this user; returns lines describing what was done."""
     data = _data_home()
     done = []
@@ -83,6 +153,17 @@ def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 1
     with open(os.path.join(app_dir, "morosa-run.desktop"), "w") as f:
         f.write(DESKTOP.format(exe=exe, icon=icon or "application-x-executable"))
     done.append(f"Handler -> {app_dir}/morosa-run.desktop")
+    with open(os.path.join(app_dir, "morosa-disk.desktop"), "w") as f:
+        f.write(DISK_DESKTOP.format(exe=exe, icon=icon or "media-floppy"))
+    done.append(f"Disk handler (Open with) -> {app_dir}/morosa-disk.desktop")
+    menu_dir = os.path.join(data, "kio", "servicemenus")
+    os.makedirs(menu_dir, exist_ok=True)
+    for name, text in MENU_FILES.items():
+        mp = os.path.join(menu_dir, name)
+        with open(mp, "w") as f:
+            f.write(text.format(exe=exe, icon=icon or "application-x-executable"))
+        os.chmod(mp, 0o755)
+    done.append(f"Dolphin right-click 'Amiga' menu -> {menu_dir}")
     bin_dir = os.path.expanduser("~/.local/bin")
     os.makedirs(bin_dir, exist_ok=True)
     link = os.path.join(bin_dir, "morosa-run")
@@ -102,11 +183,13 @@ def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 1
     return done
 
 
-def uninstall(run=subprocess.run) -> list:  #vers 1
+def uninstall(run=subprocess.run) -> list:  #vers 2
     data = _data_home()
     done = []
     for p in (os.path.join(data, "mime", "packages", "morosa-amiga.xml"),
               os.path.join(data, "applications", "morosa-run.desktop"),
+              os.path.join(data, "applications", "morosa-disk.desktop"),
+              *[os.path.join(data, "kio", "servicemenus", n) for n in MENU_FILES],
               os.path.expanduser("~/.local/bin/morosa-run")):
         if os.path.lexists(p):
             os.remove(p)

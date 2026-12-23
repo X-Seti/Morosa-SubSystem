@@ -29,7 +29,8 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    - .info as the icon: thumbnail plugin draws a file or drawer with the picture from its .info.
    - MIME types and viewers: AmigaGuide (.guide, @database) with working links, Amiga text docs,
      Installer scripts (run through Morosa's Installer), Amiga programs (done).
-   - Open with Morosa in the right-click menu.
+   - Right-click Amiga submenu: done Dec 23 (programs: Run, Run with FPS counter, Run in a terminal;
+     disks: Boot disk, Boot disk with..., Extract disk here, Set default machine for disks).
    - Plasma menu: morosa-run --add-to-menu PROGRAM / right-click "Add to Plasma menu" makes a .desktop
      entry in an "Amiga" menu folder, icon converted from the program's .info.
 3. AppIcons and the tray: programs that add AppIcons / AppMenuItems show them in the system tray.
@@ -45,6 +46,9 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    Each shows on / off and what's using it.
    Controllers: lists USB and Bluetooth pads, which Amiga port each is on, and lets you swap or remap them.
    Show FPS switch: turns the F12 frame counter on in every Morosa window (same flag as morosa-run --fps).
+   Disk swapping in a running machine: Dolphin's Amiga submenu on an .adf gets Insert into DF0 / DF1, Eject,
+   Next disk while a Morosa machine runs; the widget shows the drives with the same buttons. Both talk to the
+   machine through a small control socket ($XDG_RUNTIME_DIR/morosa/<pid>.sock): insert, eject, swap, status.
 5. Programs and games that open their own screen: done for intuition screens (apps/gui/screen_view.py,
    F11 / Alt+Enter full screen). Next: programs that take over the hardware (games) through the full chipset.
    Hardware takeover plan (Dec 23, from Turrican 2 AGA's AmigaDOS version: Forbid, LoadView(NULL), then chips):

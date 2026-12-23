@@ -73,6 +73,9 @@ class FileType(unittest.TestCase):
             self.assertIn("Exec=/opt/morosa/morosa-run %f", text)
             self.assertIn("MimeType=application/x-amiga-executable;", text)
             self.assertTrue(os.path.islink(os.path.join(home, ".local", "bin", "morosa-run")))
+            menu = os.path.join(home, "data", "kio", "servicemenus", "morosa-amiga-disk.desktop")
+            self.assertIn("X-KDE-Submenu=Amiga", open(menu).read())
+            self.assertTrue(os.access(menu, os.X_OK))
             self.assertTrue(done)
             ft.uninstall(run=lambda cmd, check: None)
             self.assertFalse(os.path.exists(xml) or os.path.exists(desktop))
@@ -82,6 +85,23 @@ class FileType(unittest.TestCase):
 
     def test_binfmt_help_has_magic(self):
         self.assertIn("\\x00\\x00\\x03\\xf3", ft.binfmt_help("/x/morosa-run"))
+
+
+class Disks(unittest.TestCase):
+    def test_disk_set(self):
+        from apps.methods import disk_boot
+        d = tempfile.mkdtemp()
+        for n in ("Game_Disk1.adf", "Game_Disk2.adf", "Game_Disk3.adf", "Other.adf"):
+            open(os.path.join(d, n), "wb").close()
+        got = [os.path.basename(p) for p in disk_boot.disk_set(os.path.join(d, "Game_Disk2.adf"))]
+        self.assertEqual(got, ["Game_Disk2.adf", "Game_Disk1.adf", "Game_Disk3.adf"])
+        self.assertEqual([os.path.basename(p) for p in disk_boot.disk_set(os.path.join(d, "Other.adf"))], ["Other.adf"])
+
+    def test_options(self):
+        mr = _morosa_run()
+        o = mr.parse(["--profile", "A1200", "Game.adf"])
+        self.assertEqual((o["profile"], o["program"]), ("A1200", "Game.adf"))
+        self.assertEqual(mr.parse(["--extract", "Game.adf"])["action"], "extract")
 
 
 class Options(unittest.TestCase):

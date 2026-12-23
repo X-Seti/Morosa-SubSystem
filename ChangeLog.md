@@ -1,5 +1,7 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - morosa-run DISK.adf boots the disk in the full machine (real chipset, Kickstart) on a saved profile; the other disks of the set go in the swapper. --profile / --choose-profile, --set-disk-profile, --extract, --terminal. Tested: Turrican 2 AGA boots to its intro (apps/methods/disk_boot.py).
+- Dec 23 2026 - morosa-run --install adds Dolphin's right-click Amiga submenu: for disks Boot disk, Boot disk with..., Extract disk here, Set default machine for disks; for programs Run, Run with FPS counter, Run in a terminal. ADF disks also get an Open with entry.
 - Dec 23 2026 - Fixed: after the first button press, programs stopped reacting (SysInfo: SPEED, then QUIT did nothing). WaitPort didn't use up the port's signal, so it spun on the old signal and never took new mouse clicks; it also kept a CPU core busy.
 - Dec 23 2026 - MOROSA_MOUSE_DEBUG=1 prints where each click in a screen window lands.
 - Dec 23 2026 - FPS counter: F12 in any Morosa window (screen windows and Workbench windows) shows new frames a second and how often Morosa checks for changes (apps/gui/fps.py). morosa-run --fps or MOROSA_FPS=1 starts with it on.

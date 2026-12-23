@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#this belongs in root /morosa-run - Version: 2
+#this belongs in root /morosa-run - Version: 3
 # X-Seti - December 22 2026 - Morosa - Run one Amiga program on the Linux desktop.
 
 """
@@ -12,6 +12,11 @@ a tool like SysInfo) gets one resizable window, with F11 or Alt+Enter for full s
   morosa-run --uninstall                remove that again
   morosa-run --binfmt                   show how to run Amiga programs straight from a terminal
   morosa-run --fps PROGRAM              show the frame rate in its windows (F12 toggles it any time)
+  morosa-run DISK.adf                   boot a disk in the full machine (other disks of the set go in the swapper)
+  morosa-run --profile NAME DISK.adf    boot it on that machine profile; --choose-profile asks
+  morosa-run --set-disk-profile         choose the machine disks boot on
+  morosa-run --extract DISK.adf         copy the disk's files into a folder next to it
+  morosa-run --terminal PROGRAM         run it in a terminal window, to see its text
 
 Text the program prints goes to the terminal when there is one, otherwise to a console window.
 PROGDIR: is the program's folder, and the current folder is where morosa-run was started.
@@ -22,6 +27,9 @@ PROGDIR: is the program's folder, and the current folder is where morosa-run was
 # Console._show
 # Console.add
 # error_box
+# choose_profile
+# extract_disk
+# in_terminal
 # main
 # parse
 
@@ -38,9 +46,9 @@ sys.path.insert(0, ROOT)
 from apps.methods import amiga_filetype as ft
 
 
-def parse(argv: list) -> dict:  #vers 2
+def parse(argv: list) -> dict:  #vers 3
     """Options before the program name; everything after it goes to the program."""
-    opts = {"cpu": 68020, "action": "run", "program": "", "args": [], "fps": False}
+    opts = {"cpu": 68020, "action": "run", "program": "", "args": [], "fps": False, "profile": "", "choose": False}
     i = 0
     while i < len(argv):
         a = argv[i]
@@ -48,6 +56,13 @@ def parse(argv: list) -> dict:  #vers 2
             opts["action"] = "help"
         elif a == "--fps":
             opts["fps"] = True
+        elif a == "--profile" and i + 1 < len(argv):
+            i += 1
+            opts["profile"] = argv[i]
+        elif a == "--choose-profile":
+            opts["choose"] = True
+        elif a in ("--extract", "--set-disk-profile", "--terminal"):
+            opts["action"] = a[2:]
         elif a in ("--install", "--uninstall", "--binfmt"):
             opts["action"] = a[2:]
         elif a == "--cpu" and i + 1 < len(argv):
@@ -106,7 +121,65 @@ class Console:
         self.view.insertPlainText(text.replace("\r", ""))
 
 
-def main(argv: list) -> int:  #vers 3
+DISK_ENDINGS = (".adf", ".adz")
+
+
+def choose_profile(remember: bool = False) -> str:  #vers 1
+    """Ask which machine profile to use (a list of the saved profiles); '' when cancelled."""
+    from PyQt6.QtWidgets import QApplication, QInputDialog, QMessageBox
+    from apps.methods import config, disk_boot
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    names = list(config.profiles())
+    if not names:
+        QMessageBox.warning(None, "Morosa", "No machine profiles yet: open Morosa (python3 Morosa.py) and save one.")
+        return ""
+    try:
+        current = disk_boot.pick_profile()[0]
+    except ValueError:
+        current = names[0]
+    title = "Machine for Amiga disks" if remember else "Boot disk with"
+    name, ok = QInputDialog.getItem(None, title, "Machine profile:", names, names.index(current), False)
+    if ok and remember:
+        disk_boot.set_disk_profile(name)
+        print(f"Disks now boot on '{name}'.")
+    return name if ok else ""
+
+
+def extract_disk(path: str, tty: bool) -> int:  #vers 1
+    """Copy an ADF's files into a folder next to it (named after the disk)."""
+    from apps.methods import amiga_disk
+    dest = os.path.splitext(os.path.abspath(path))[0]
+    n = 1
+    while os.path.exists(dest + ("" if n == 1 else f" ({n})")):
+        n += 1
+    dest += "" if n == 1 else f" ({n})"
+    try:
+        count = amiga_disk.extract(path, dest)
+    except Exception as e:                                # not a DOS disk, damaged image ...
+        msg = f"Can't extract {os.path.basename(path)}: {e}"
+        print("morosa-run: " + msg, file=sys.stderr)
+        if not tty:
+            error_box("Morosa", msg)
+        return 2
+    print(f"{count} files copied to {dest}")
+    return 0
+
+
+def in_terminal(exe: str, opts: dict) -> int:  #vers 1
+    """Run the program in a terminal window that stays open afterwards (Konsole, else another)."""
+    import shlex
+    import shutil
+    cmd = " ".join(shlex.quote(x) for x in [exe] + (["--fps"] if opts["fps"] else []) + [opts["program"]] + opts["args"])
+    shell = f"{cmd}; echo; read -n 1 -s -r -p 'Press any key to close'"
+    for term, args in (("konsole", ["-e", "bash", "-c", shell]), ("gnome-terminal", ["--", "bash", "-c", shell]),
+                       ("mate-terminal", ["-e", f"bash -c {shlex.quote(shell)}"]), ("xterm", ["-e", "bash", "-c", shell])):
+        if shutil.which(term):
+            os.execvp(term, [term] + args)
+    print("morosa-run: no terminal program found (konsole, gnome-terminal, mate-terminal, xterm)", file=sys.stderr)
+    return 2
+
+
+def main(argv: list) -> int:  #vers 4
     opts = parse(argv)
     exe = os.path.realpath(__file__)
     tty = sys.stdout.isatty()
@@ -126,6 +199,20 @@ def main(argv: list) -> int:  #vers 3
     if opts["action"] == "binfmt":
         print(ft.binfmt_help(exe))
         return 0
+    if opts["action"] == "set-disk-profile":
+        return 0 if choose_profile(remember=True) else 1
+    if opts["action"] == "extract":
+        return extract_disk(opts["program"], tty)
+    if opts["action"] == "terminal":
+        return in_terminal(exe, opts)
+    if opts["program"].lower().endswith(DISK_ENDINGS):    # a disk: boot it in the full machine
+        from apps.methods import disk_boot
+        name = opts["profile"]
+        if opts["choose"]:
+            name = choose_profile()
+            if not name:
+                return 1
+        return disk_boot.boot(os.path.abspath(opts["program"]), name, opts["fps"])
 
     path = os.path.abspath(opts["program"])
     name = os.path.basename(path)
