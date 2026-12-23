@@ -1,4 +1,4 @@
-#this belongs in apps/methods/amiga_filetype.py - Version: 3
+#this belongs in apps/methods/amiga_filetype.py - Version: 4
 # X-Seti - December 22 2026 - Morosa - Amiga program file type for the Linux desktop.
 
 """
@@ -32,7 +32,7 @@ MIME_XML = """<?xml version="1.0" encoding="UTF-8"?>
       <match type="big32" offset="0" value="0x000003f3"/>
     </magic>
   </mime-type>
-  <mime-type type="application/x-amiga-disk-format">
+  <mime-type type="application/x-amiga-disk-image">
     <comment>Amiga disk image</comment>
     <generic-icon name="media-floppy"/>
     <glob pattern="*.adf" weight="80"/>
@@ -68,7 +68,7 @@ Exec={exe} %f
 Icon={icon}
 Terminal=false
 NoDisplay=true
-MimeType=application/x-amiga-disk-format;
+MimeType=application/x-amiga-disk-image;application/x-amiga-disk-format;
 Categories=System;Emulator;
 """
 
@@ -76,7 +76,7 @@ Categories=System;Emulator;
 MENU_DISK = """[Desktop Entry]
 Type=Service
 X-KDE-ServiceTypes=KonqPopupMenu/Plugin
-MimeType=application/x-amiga-disk-format;
+MimeType=application/x-amiga-disk-image;application/x-amiga-disk-format;
 Actions=launch;launchwith;unpack;install;setmachine;
 X-KDE-Submenu=Amiga
 X-KDE-Priority=TopLevel
@@ -152,7 +152,7 @@ def is_amiga_program(path: str) -> bool:  #vers 1
     return kind(path) == "program"
 
 
-def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 3
+def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 4
     """Register the file type for this user; returns lines describing what was done."""
     data = _data_home()
     done = []
@@ -160,7 +160,7 @@ def install(exe: str, icon: str = "", run=subprocess.run) -> list:  #vers 3
     os.makedirs(mime_dir, exist_ok=True)
     with open(os.path.join(mime_dir, "morosa-amiga.xml"), "w") as f:
         f.write(MIME_XML)
-    done.append(f"MIME types {MIME_TYPE}, application/x-amiga-disk-format (*.adf, *.adz) -> {mime_dir}/morosa-amiga.xml")
+    done.append(f"MIME types {MIME_TYPE}, application/x-amiga-disk-image (*.adf, *.adz) -> {mime_dir}/morosa-amiga.xml")
     app_dir = os.path.join(data, "applications")
     os.makedirs(app_dir, exist_ok=True)
     with open(os.path.join(app_dir, "morosa-run.desktop"), "w") as f:

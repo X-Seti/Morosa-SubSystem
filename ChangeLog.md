@@ -1,6 +1,6 @@
 # Morosa ChangeLog
 
-- Dec 23 2026 - Fixed: the Amiga right-click menu did not show on .adf files when another program (such as Amiberry) had claimed them. --install now registers the Amiga disk file type for *.adf and *.adz itself and refreshes the KDE menu cache.
+- Dec 23 2026 - Fixed: the Amiga right-click menu did not show on .adf files. The desktop calls them application/x-amiga-disk-image; the menu and Open with now match that name (and the older application/x-amiga-disk-format), and --install refreshes the KDE menu cache.
 - Dec 23 2026 - Dolphin's Amiga submenu for disks: Launch, Launch with..., Unpack here, Install to the Amiga hard drive (copies the files to SYS:Games/<disk>), Set machine for disks. Boot disks with their own loader (most game floppies) say plainly that there are no files to unpack or install.
 - Dec 23 2026 - morosa-run DISK.adf boots the disk in the full machine (real chipset, Kickstart) on a saved profile; the other disks of the set go in the swapper. --profile / --choose-profile, --set-disk-profile, --extract, --terminal. Tested: Turrican 2 AGA boots to its intro (apps/methods/disk_boot.py).
 - Dec 23 2026 - morosa-run --install adds Dolphin's right-click Amiga submenu: for disks Boot disk, Boot disk with..., Extract disk here, Set default machine for disks; for programs Run, Run with FPS counter, Run in a terminal. ADF disks also get an Open with entry.
