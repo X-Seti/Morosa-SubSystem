@@ -18,6 +18,12 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    extension, a tray icon for anything else. Shows chip and fast memory free / total (Exec.mem_stats),
    the virtual chipset, running Amiga programs, shared drives (Linux folders mounted as Amiga volumes,
    free space, reads and writes). Buttons: start, reset, pause, close.
+   Disk images: mount and eject ADF floppies (DF0-DF3) and HDF hard drives from the widget, by drag and drop
+   or a file picker, with write protect; Linux folders as Amiga volumes the same way. Remembers the last disks.
+   Virtual drivers and accessories, set up by the widget so the person never has to: trackdisk.device for ADFs,
+   a hardfile / scsi.device driver for HDFs, uaegfx.card for RTG screens, AHI for sound, bsdsocket.library for
+   networking, printer and serial to Linux (CUPS, a pseudo-terminal), clipboard shared with the desktop.
+   Each shows on / off and what's using it.
 5. Programs and games that open their own screen: done for intuition screens (apps/gui/screen_view.py,
    F11 / Alt+Enter full screen). Next: programs that take over the hardware (games) through the full chipset.
 6. Kickstart fallback: programs the OS layer can't run go to a real Kickstart machine, with their windows cut out.
