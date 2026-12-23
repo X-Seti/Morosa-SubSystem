@@ -209,22 +209,15 @@ class Timer:
     def _now(self) -> float:  #vers 1
         return time.time()
 
-    def _cpu_now(self) -> float:  #vers 3
-        """The E-clock's time: the computer's clock less the time the window and the rest of the desktop
-        took between CPU slices (the machine thread waiting for Python's lock), so a program timing its
-        own work sees only the time it ran, as on a real Amiga."""
+    def _cpu_now(self) -> float:  #vers 4
+        """The E-clock's time: while a program runs, the machine thread's own CPU time (so the window,
+        the desktop and other programs don't count); while it waits, the real clock."""
         x = self.machine.exec
-        core = getattr(self.cpu, "core", None)
         if getattr(x, "in_slice", False) and not getattr(x, "waited", False):
-            if hasattr(core, "cycles_run") and getattr(x, "rate_now", None):
-                # inside a CPU slice: its start plus the cycles run so far, as the slice's end will count them
-                v = x.vstart + core.cycles_run() / x.rate_now + x.hook_cpu
-            else:                                       # a core built before cycles_run: its CPU time so far
-                v = x.vstart + max(0.0, time.thread_time() - x.slice_cpu0 - x.hook_cpu)
+            v = x.vstart + max(0.0, time.thread_time() - x.slice_cpu0)    # inside a CPU slice
         else:
             v = time.time() - getattr(x, "stolen", 0.0)
-        last = getattr(x, "vlast", 0.0)
-        v = max(v, last + 1e-7)                         # always moves on, however short the work
+        v = max(v, getattr(x, "vlast", 0.0) + 1e-7)    # always moves on, however short the work
         x.vlast = v
         return v
 

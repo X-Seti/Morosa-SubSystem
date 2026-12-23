@@ -33,7 +33,6 @@ import os
 import queue
 import time
 
-CLOCK_DEBUG = bool(os.environ.get("MOROSA_CLOCK_DEBUG"))
 
 from apps.core import hunk as morosa_hunk
 from apps.core.chips import Chips, WINDOW
@@ -75,7 +74,6 @@ class Guru(Exception):
 
 class Machine:
     """One emulated Amiga with a CPU and the Morosa libraries."""
-    hook_cpu = 0.0                                       # host CPU time in library calls this slice
     waited = False
 
     def __init__(self, shell, model: int = 68020, ram: int = 16 * 1024 * 1024, out=None, inp=None,
@@ -210,13 +208,9 @@ class Machine:
             self._link_library(base)
         return base
 
-    def _hook(self, lib: str, fname: str, owner):  #vers 2
+    def _hook(self, lib: str, fname: str, owner):  #vers 3
         def h(cpu):
-            t0 = time.thread_time()
-            try:
-                return call(cpu)
-            finally:
-                self.exec.hook_cpu += time.thread_time() - t0     # library work: kept apart from the CPU's speed
+            return call(cpu)
 
         def call(cpu):
             fn = getattr(owner, "f_" + fname, None) if owner is not None else None
@@ -431,7 +425,7 @@ class Machine:
         cpu.set_sr(0)
         cpu.a[7] = top
 
-    def run(self, path: str, args: str = "", max_steps: int = 0) -> int:  #vers 7
+    def run(self, path: str, args: str = "", max_steps: int = 0) -> int:  #vers 8
         """Load and run a hunk executable; returns the return code. max_steps (instructions, roughly) is
         for tests; 0 runs until the program ends or is stopped."""
         data = open(path, "rb").read()
@@ -455,62 +449,29 @@ class Machine:
         # the C core runs a slice of a few thousand instructions per step: check between every slice
         abort_m, int_m, mem_m = (0, 0, 0x3F) if self.native else (0xFFF, 0x3FF, 0xFFFF)
         limit = (max_steps // 5000 if self.native else max_steps) or float("inf")
-        # The E-clock times a running program by its own work, as a real Amiga's does: each slice moves it
-        # on by the cycles run at Morosa's average speed of the last second or two, so the window, the
-        # desktop and the host CPU's own speed changes don't make the same code take longer. While the
-        # program waits (Wait, Delay, timers) the E-clock follows the real clock.
+        # The E-clock times a running program by the machine thread's own CPU time (the 68000 code, the
+        # libraries and Morosa's own work for it), so time the window, the desktop and other programs take
+        # doesn't count, while what the program really costs here does. While it waits (Wait, Delay,
+        # timers) the E-clock follows the real clock.
         wall, own = time.time, time.thread_time
         ex = self.exec
         ex.stolen = getattr(ex, "stolen", 0.0)
-        rate = getattr(self, "cpu_rate", None)           # 68000 cycles a second of host CPU time
-        if rate is None and self.native:
-            from apps.core.cpu_native import core_rate
-            rate = self.cpu_rate = core_rate(getattr(cpu, "model", 68020))   # measured once, before the program
-        fixed, samples, ema = rate is not None, [], None
-        ex.hook_cpu = 0.0
-        w0 = wall()
+        w0, c0 = wall(), own()
         try:
             while True:
                 if cpu.pc == self.sentinel:
                     self.finish(cpu.d[0])
                 self.waited = ex.waited = False
-                ex.hook_cpu = 0.0
-                s0 = own()
-                ex.vstart, ex.slice_cpu0, ex.in_slice = w0 - ex.stolen, s0, True   # read inside the slice
-                cycles = cpu.step()
+                ex.vstart, ex.slice_cpu0, ex.in_slice = w0 - ex.stolen, c0, True   # read inside the slice
+                cpu.step()
                 ex.in_slice = False
-                w1, spent = wall(), own() - s0
+                w1, c1 = wall(), own()
                 if not self.waited:
-                    emu = spent - ex.hook_cpu                    # the emulated CPU's own share of the slice
-                    if fixed and self.native and cycles >= 19000 and emu > 0 and not ex.hook_cpu:
-                        # plain computing slices: when the host CPU speeds up (a laptop leaving its low
-                        # clock), the rate follows it up; it never goes down, so timed work never overruns
-                        r = cycles / emu
-                        if r > self.cpu_rate / 2:
-                            ema = r if ema is None else ema + (r - ema) * 0.002
-                            if ema > self.cpu_rate:
-                                self.cpu_rate = ema
-                    if cycles and emu > 0:
-                        if not fixed:                    # measure the CPU's speed once, then keep it
-                            samples.append(cycles / emu)
-                            if len(samples) >= 3000:
-                                samples.sort()
-                                self.cpu_rate = samples[len(samples) * 3 // 4]
-                                fixed = True
-                            rate = sorted(samples)[len(samples) * 3 // 4] if len(samples) % 64 == 1 else rate
-                        ex.rate_now = self.cpu_rate if fixed else rate
-                        ran = cycles / ex.rate_now + ex.hook_cpu
-                    else:
-                        ran = spent
-                    ex.stolen += (w1 - w0) - ran
+                    ex.stolen += (w1 - w0) - (c1 - c0)
                     behind = getattr(ex, "vlast", 0.0) - (w1 - ex.stolen)
                     if behind > 0:                       # never run back behind a reading taken in the slice
                         ex.stolen -= behind
-                    if CLOCK_DEBUG and w1 - getattr(self, "_dbg_t", 0) > 1:
-                        self._dbg_t = w1
-                        print(f"[clock] rate {(self.cpu_rate if fixed else rate) or 0:,.0f} cycles/s fixed {fixed} slice {cycles} in {spent*1e6:.0f} us",
-                              file=__import__("sys").stderr, flush=True)
-                w0 = w1
+                w0, c0 = w1, c1
                 n += 1
                 if n & abort_m == 0 and self.abort:
                     raise Guru("stopped")
