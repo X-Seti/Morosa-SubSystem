@@ -1,5 +1,7 @@
 # Morosa ChangeLog
 
+- Dec 23 2026 - Fixed: 8-pixel text (topaz 8, what most programs use) lost rows and letter shapes; it was a Linux font shrunk to 8 pixels. Now a real 8x8 bitmap font (font8x8, public domain, apps/core/font8x8.py).
+- Dec 23 2026 - Text and TextLength draw with the program's own font when it has one (glyph data, proportional spacing, kerning). Built-in fonts now carry real Amiga glyph data, so programs that read a font directly get proper letters.
 - Dec 23 2026 - Fixed: a program's own screen showed only grey with empty boxes (SysInfo). Windows on a program's own screen now draw straight onto it, as on a real Amiga; what a window covers comes back when it closes.
 - Dec 23 2026 - Gadgets given when a window opens (NewWindow.FirstGadget, WA_Gadgets) are attached and drawn; SysInfo's Memory window buttons work.
 - Dec 23 2026 - Screen window title shows the program's name (and its ADF, when there is one), then the screen's own title. Colour changes redraw the screen window.

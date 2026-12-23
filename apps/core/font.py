@@ -1,4 +1,4 @@
-#this belongs in apps/core/font.py - Version: 1
+#this belongs in apps/core/font.py - Version: 2
 # X-Seti - November 17 2026 - Morosa - Morosa Font Glyphs.
 
 """
@@ -39,9 +39,14 @@ class GlyphSet:
         self.cache = {}
         self._ctx = (Qt, QColor, QFont, QImage, QPainter)
 
-    def rows(self, ch: int) -> list:  #vers 1
-        """Row bit masks, leftmost pixel in the highest bit of the cell width."""
+    def rows(self, ch: int) -> list:  #vers 2
+        """Row bit masks, leftmost pixel in the highest bit of the cell width.
+        8 pixels high uses the 8x8 bitmap font (apps/core/font8x8.py); other sizes draw a Linux font."""
         if ch in self.cache:
+            return self.cache[ch]
+        if self.height == 8 and self.width == 8:
+            from apps.core import font8x8
+            self.cache[ch] = font8x8.rows(ch)
             return self.cache[ch]
         Qt, QColor, QFont, QImage, QPainter = self._ctx
         img = QImage(self.width, self.height, QImage.Format.Format_RGB32)

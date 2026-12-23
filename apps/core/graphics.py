@@ -1,4 +1,4 @@
-#this belongs in apps/core/graphics.py - Version: 2
+#this belongs in apps/core/graphics.py - Version: 3
 # X-Seti - November 17 2026 - Morosa - Morosa graphics.library.
 
 """
@@ -11,6 +11,7 @@ Morosa graphics.library - planar bitmaps, rastport drawing and colour tables in 
 # Graphics.fill_base
 # Graphics._get
 # Graphics._font
+# Graphics._font_data
 # Graphics._line
 # Graphics._set_font
 # Graphics._put
@@ -53,6 +54,9 @@ Morosa graphics.library - planar bitmaps, rastport drawing and colour tables in 
 # Graphics.f_WaitTOF
 # Graphics.f_Text
 # Graphics.f_TextLength
+# Graphics._char
+# Graphics._font_text
+# Graphics._text_width
 # Graphics.f_WritePixel
 # Graphics.f_OpenFont
 # Graphics.f_CloseFont
@@ -258,7 +262,7 @@ class Graphics:
                     self.bus.w8(pl + o, fill)
 
     # ---- text ----
-    def _font(self, size: int) -> int:  #vers 1
+    def _font(self, size: int) -> int:  #vers 2
         """TextFont structure for a pixel height; created once."""
         if size not in self.fonts:
             from apps.core.font import GlyphSet
@@ -276,8 +280,32 @@ class Graphics:
             b.w8(f + 23, 1)
             b.w8(f + 32, 32)
             b.w8(f + 33, 255)
+            self._font_data(f, gs)
             self.fonts[size] = f
         return self.fonts[size]
+
+    def _font_data(self, f: int, gs) -> None:  #vers 1
+        """Real Amiga glyph data for a built-in font (tf_CharData, tf_Modulo, tf_CharLoc), so programs
+        that read the font and draw text themselves get proper letters."""
+        b, w, h = self.bus, gs.width, gs.height
+        chars = list(range(32, 256)) + [ord("?")]               # last entry: the "no such character" glyph
+        modulo = ((len(chars) * w + 15) >> 4) << 1
+        data = self.ex.alloc(modulo * h)
+        loc = self.ex.alloc(len(chars) * 4)
+        planes = [bytearray(modulo) for _ in range(h)]
+        for i, c in enumerate(chars):
+            b.w16(loc + i * 4, i * w)
+            b.w16(loc + i * 4 + 2, w)
+            for ry, bits in enumerate(gs.rows(c)[:h]):
+                for k in range(w):
+                    if bits >> (w - 1 - k) & 1:
+                        bit = i * w + k
+                        planes[ry][bit >> 3] |= 0x80 >> (bit & 7)
+        for ry, row in enumerate(planes):
+            b.ram[data + ry * modulo:data + (ry + 1) * modulo] = row
+        b.w32(f + 34, data)
+        b.w16(f + 38, modulo)
+        b.w32(f + 40, loc)
 
     def _set_font(self, rp: int, f: int) -> None:  #vers 1
         b = self.bus
@@ -296,23 +324,49 @@ class Graphics:
     def f_SetFont(self):  #vers 1
         self._set_font(self.cpu.a[1], self.cpu.a[0])
 
-    def f_TextLength(self):  #vers 1
+    def _char(self, f: int, c: int):  #vers 1
+        """(bit offset, bit width, kern, space) of a character in a font that carries its own glyph data."""
+        b = self.bus
+        lo, hi = b.r8(f + 32), b.r8(f + 33)
+        idx = c - lo if lo <= c <= hi else hi - lo + 1        # the font's "no such character" glyph
+        loc = b.r32(f + 40)
+        off, width = (b.r16(loc + idx * 4), b.r16(loc + idx * 4 + 2)) if loc else (0, 0)
+        kern_t, space_t = b.r32(f + 48), b.r32(f + 44)
+        kern = self._s16(b.r16(kern_t + idx * 2)) if kern_t else 0
+        proportional = b.r8(f + 23) & 0x20
+        space = self._s16(b.r16(space_t + idx * 2)) if space_t and proportional else b.r16(f + 24)
+        return off, width, kern, space
+
+    @staticmethod
+    def _s16(v: int) -> int:
+        return v - 0x10000 if v & 0x8000 else v
+
+    def _text_width(self, f: int, s: int, n: int) -> int:  #vers 1
+        b = self.bus
+        if not b.r32(f + 34):
+            return b.r16(f + 24) * n
+        return sum(k + sp for _o, _w, k, sp in (self._char(f, b.r8(s + i)) for i in range(n)))
+
+    def f_TextLength(self):  #vers 2
         cpu = self.cpu
         f = self.bus.r32(cpu.a[1] + 52) or self._font(8)
-        cpu.d[0] = self.bus.r16(f + 24) * cpu.d[0]
+        cpu.d[0] = self._text_width(f, cpu.a[0], cpu.d[0] & 0xFFFF)
 
-    def f_Text(self):  #vers 1
+    def f_Text(self):  #vers 2
         cpu, b = self.cpu, self.bus
         rp, s, n = cpu.a[1], cpu.a[0], cpu.d[0]
         if not b.r32(rp + 52):
             self._set_font(rp, self._font(8))
         f = b.r32(rp + 52)
-        size = b.r16(f + 20)
-        gs = self.glyphs.get(size) or (self._font(size) and self.glyphs[size])
         bm, fg, bg, mode, mask = self._rp(rp)
         sg = lambda v: v - 65536 if v & 0x8000 else v
         x, y = sg(b.r16(rp + 36)), sg(b.r16(rp + 38))
         base = b.r16(f + 26)
+        if b.r32(f + 34):                                       # the program's own font: draw its glyph data
+            self._font_text(rp, f, s, n, bm, fg, bg, mode, mask, x, y - base)
+            return
+        size = b.r16(f + 20)
+        gs = self.glyphs.get(size) or (self._font(size) and self.glyphs[size])
         for i in range(n):
             rows = gs.rows(b.r8(s + i))
             for ry, bits in enumerate(rows):
@@ -324,6 +378,27 @@ class Graphics:
                     elif mode & 3 == JAM2:
                         self._put(bm, px, py, fg if mode & INVERSVID else bg, mask)
         b.w16(rp + 36, (x + n * gs.width) & 0xFFFF)
+
+    def _font_text(self, rp, f, s, n, bm, fg, bg, mode, mask, x, top) -> None:  #vers 1
+        """Draw n characters with a TextFont's own bitmap (tf_CharData, tf_CharLoc, spacing and kerning)."""
+        b = self.bus
+        data, modulo, ysize = b.r32(f + 34), b.r16(f + 38), b.r16(f + 20)
+        rows = [bytes(b.ram[data + r * modulo:data + (r + 1) * modulo]) for r in range(ysize)]
+        draw = mode & 3
+        for i in range(n):
+            off, width, kern, space = self._char(f, b.r8(s + i))
+            cx = x + kern
+            if draw == JAM2:                                    # background box for the whole advance
+                for ry in range(ysize):
+                    for dx in range(max(space, width)):
+                        self._put(bm, x + dx, top + ry, fg if mode & INVERSVID else bg, mask)
+            for ry, row in enumerate(rows):
+                for k in range(width):
+                    bit = off + k
+                    if bit >> 3 < len(row) and row[bit >> 3] & (0x80 >> (bit & 7)):
+                        self._put(bm, cx + k, top + ry, bg if mode & INVERSVID else fg, mask, draw)
+            x += kern + space
+        b.w16(rp + 36, x & 0xFFFF)
 
     # ---- bitmaps ----
     def f_InitBitMap(self):  #vers 1
