@@ -16,6 +16,7 @@ a tool like SysInfo) gets one resizable window, with F11 or Alt+Enter for full s
   morosa-run --profile NAME DISK.adf    boot it on that machine profile; --choose-profile asks
   morosa-run --set-disk-profile         choose the machine disks boot on
   morosa-run --extract DISK.adf         copy the disk's files into a folder next to it
+  morosa-run --install-disk DISK.adf    copy them onto Morosa's Amiga hard drive (AmiSys, drawer Games)
   morosa-run --terminal PROGRAM         run it in a terminal window, to see its text
 
 Text the program prints goes to the terminal when there is one, otherwise to a console window.
@@ -29,6 +30,7 @@ PROGDIR: is the program's folder, and the current folder is where morosa-run was
 # error_box
 # choose_profile
 # extract_disk
+# install_disk
 # in_terminal
 # main
 # parse
@@ -61,7 +63,7 @@ def parse(argv: list) -> dict:  #vers 3
             opts["profile"] = argv[i]
         elif a == "--choose-profile":
             opts["choose"] = True
-        elif a in ("--extract", "--set-disk-profile", "--terminal"):
+        elif a in ("--extract", "--set-disk-profile", "--terminal", "--install-disk"):
             opts["action"] = a[2:]
         elif a in ("--install", "--uninstall", "--binfmt"):
             opts["action"] = a[2:]
@@ -145,10 +147,26 @@ def choose_profile(remember: bool = False) -> str:  #vers 1
     return name if ok else ""
 
 
-def extract_disk(path: str, tty: bool) -> int:  #vers 1
-    """Copy an ADF's files into a folder next to it (named after the disk)."""
+def install_disk(path: str, tty: bool) -> int:  #vers 1
+    """Copy an ADF's files into a drawer on Morosa's Amiga hard drive (AmiSys/Games/<disk name>)."""
+    from apps.methods import config
+    games = os.path.join(config.ensure_amisys(), "Games")
+    os.makedirs(games, exist_ok=True)
+    rc = extract_disk(path, tty, os.path.join(games, os.path.splitext(os.path.basename(path))[0]))
+    if rc == 0:
+        print(f"Installed: SYS:Games/{os.path.splitext(os.path.basename(path))[0]}")
+        if not tty:
+            from PyQt6.QtWidgets import QApplication, QMessageBox
+            app = QApplication.instance() or QApplication(sys.argv[:1])
+            QMessageBox.information(None, "Morosa", f"{os.path.basename(path)} is installed in SYS:Games on the "
+                                    f"Amiga hard drive:\n{games}")
+    return rc
+
+
+def extract_disk(path: str, tty: bool, dest: str = "") -> int:  #vers 2
+    """Copy an ADF's files into a folder (default: next to the disk, named after it)."""
     from apps.methods import amiga_disk
-    dest = os.path.splitext(os.path.abspath(path))[0]
+    dest = dest or os.path.splitext(os.path.abspath(path))[0]
     n = 1
     while os.path.exists(dest + ("" if n == 1 else f" ({n})")):
         n += 1
@@ -157,6 +175,11 @@ def extract_disk(path: str, tty: bool) -> int:  #vers 1
         count = amiga_disk.extract(path, dest)
     except Exception as e:                                # not a DOS disk, damaged image ...
         msg = f"Can't extract {os.path.basename(path)}: {e}"
+        if "root block" in str(e):                        # a boot disk with its own loader: no files on it
+            msg = (f"{os.path.basename(path)} is a boot disk with its own loader, not an AmigaDOS disk, so there are "
+                   "no files to unpack or install. Use Launch to play it.")
+            if os.path.isdir(dest) and not os.listdir(dest):
+                os.rmdir(dest)
         print("morosa-run: " + msg, file=sys.stderr)
         if not tty:
             error_box("Morosa", msg)
@@ -203,6 +226,8 @@ def main(argv: list) -> int:  #vers 4
         return 0 if choose_profile(remember=True) else 1
     if opts["action"] == "extract":
         return extract_disk(opts["program"], tty)
+    if opts["action"] == "install-disk":
+        return install_disk(opts["program"], tty)
     if opts["action"] == "terminal":
         return in_terminal(exe, opts)
     if opts["program"].lower().endswith(DISK_ENDINGS):    # a disk: boot it in the full machine

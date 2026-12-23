@@ -70,28 +70,33 @@ Categories=System;Emulator;
 MENU_DISK = """[Desktop Entry]
 Type=Service
 MimeType=application/x-amiga-disk-format;
-Actions=boot;bootwith;extract;setmachine;
+Actions=launch;launchwith;unpack;install;setmachine;
 X-KDE-Submenu=Amiga
 X-KDE-Priority=TopLevel
 Icon={icon}
 
-[Desktop Action boot]
-Name=Boot disk
-Icon=media-floppy
+[Desktop Action launch]
+Name=Launch
+Icon=media-playback-start
 Exec={exe} %f
 
-[Desktop Action bootwith]
-Name=Boot disk with...
+[Desktop Action launchwith]
+Name=Launch with...
 Icon=computer
 Exec={exe} --choose-profile %f
 
-[Desktop Action extract]
-Name=Extract disk here
+[Desktop Action unpack]
+Name=Unpack here
 Icon=archive-extract
 Exec={exe} --extract %f
 
+[Desktop Action install]
+Name=Install to the Amiga hard drive
+Icon=drive-harddisk
+Exec={exe} --install-disk %f
+
 [Desktop Action setmachine]
-Name=Set default machine for disks...
+Name=Set machine for disks...
 Icon=configure
 Exec={exe} --set-disk-profile
 """
