@@ -24,8 +24,17 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
    a hardfile / scsi.device driver for HDFs, uaegfx.card for RTG screens, AHI for sound, bsdsocket.library for
    networking, printer and serial to Linux (CUPS, a pseudo-terminal), clipboard shared with the desktop.
    Each shows on / off and what's using it.
+   Controllers: lists USB and Bluetooth pads, which Amiga port each is on, and lets you swap or remap them.
 5. Programs and games that open their own screen: done for intuition screens (apps/gui/screen_view.py,
    F11 / Alt+Enter full screen). Next: programs that take over the hardware (games) through the full chipset.
+5b. Modern controllers, USB and Bluetooth (today the joystick is keyboard keys only, Settings > Game ports):
+   - Read pads through SDL3's gamepad API (one mapping database for Xbox, PlayStation, Switch, 8BitDo and the rest),
+     evdev as the fallback; hot-plug, so a pad switched on mid-game just appears.
+   - Amiga side: two-button joystick, CD32 pad (7 buttons, shifted out on the fire line), analogue sticks as
+     Amiga analogue / proportional joysticks, a pad as the mouse (stick or touchpad), the 4-player parallel adapter.
+   - Per-game profiles: button layout, autofire, d-pad or stick, which port; picked by program name in morosa-run
+     and by disk in the full machine.
+   - Rumble and the pad's light show which port it's on.
 6. Kickstart fallback: programs the OS layer can't run go to a real Kickstart machine, with their windows cut out.
 7. RTG: Picasso IV with Picasso96 2.0 (free for PicassoIV users, has uaegfx.card); a uaegfx-style board for desktop-sized modes.
 
