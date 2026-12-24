@@ -62,22 +62,37 @@ def board_for(preset: str):  #vers 2
     return None
 
 
-def kicad_for(preset: str):  #vers 1
-    """(path, title) of a real KiCad layout for a machine: one set in the config ("kicad_boards":
-    {"A500+": "/path/to/board.kicad_pcb"}) or one shipped with Morosa; (None, '') when there is none."""
+def real_board(preset: str):  #vers 1
+    """The real (KiCad) board for a machine, as {'path', 'title', 'netlist', 'parts', 'note'}, or None:
+    your own from the config ("kicad_boards": {"A500+": "/path/board.kicad_pcb"}), then one shipped with
+    Morosa, then one downloaded by the board browser or morosa-run --get-boards."""
     try:
         from apps.methods import config
         own = config._load().get("kicad_boards", {}).get(preset)
     except Exception:
         own = None
     if own and Path(own).is_file():
-        return own, f"{preset} ({Path(own).name})"
+        return {"path": own, "title": f"{preset} ({Path(own).name})", "note": "Your own board file."}
     b = board_for(preset)
     if b and b.get("kicad"):
         path = Path(boards.__path__[0]).parent / b["kicad"]
         if path.is_file():
-            return str(path), b["name"]
-    return None, ""
+            return {"path": str(path), "title": f"{b['name']} - real board",
+                    "note": "Amiga 2000 rev 6.2 redrawn in KiCad by rhaamo (CC0)."}
+    from apps.board import sources
+    for src in sources.SOURCES:
+        if preset in src["presets"] and sources.have(src):
+            return {"path": str(sources.local_path(src)), "title": src["title"],
+                    "netlist": str(sources.local_path(src, "netlist")) if "netlist" in src else "",
+                    "parts": str(sources.local_path(src, "parts")) if "parts" in src else "",
+                    "note": f"{src['about']} By {src['by']}, github.com/{src['repo']}, licence {src['licence']}."}
+    return None
+
+
+def kicad_for(preset: str):  #vers 2
+    """(path, title) of the real board for a machine, or (None, '')."""
+    r = real_board(preset)
+    return (r["path"], r["title"]) if r else (None, "")
 
 
 def load_layout(name: str) -> dict:  #vers 1

@@ -540,10 +540,12 @@ class MachineScreen(QWidget):
         if getattr(self, "board_win", None) is None:
             self.capture(False)
             preset = getattr(self.m, "preset", "")
-            path, title = kicad_for(preset)
-            if path:                                        # a real board layout: every trace and part
+            from apps.gui.board_view import real_board
+            real = real_board(preset)
+            if real:                                        # a real board layout: every trace and part
                 from apps.gui.pcb_view import PcbWindow
-                self.board_win = PcbWindow(self.m, path, title)
+                self.board_win = PcbWindow(self.m, real["path"], real["title"], real.get("netlist", ""),
+                                           real.get("parts", ""), real.get("note", ""))
             else:
                 self.board_win = BoardWindow(self.m, preset)
         self.board_win.show()

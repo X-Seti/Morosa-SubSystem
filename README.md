@@ -46,5 +46,7 @@ See the machine's chips on its board while it runs: Ctrl+F11 in a machine window
 
 Every Amiga has a template (its chips in their packages, slots, ports and buses; drag to rearrange). Real
 boards come from KiCad files: the Amiga 2000 rev 6.2 ships with Morosa (rhaamo/kicad-amiga2000, CC0), every
-trace, pour and part, with live logic levels on the lines Morosa knows. Add your own with
-`"kicad_boards": {"A500+": "/path/to/board.kicad_pcb"}` in ~/.config/Morosa/morosa.json.
+trace, pour and part, with live logic levels on the lines Morosa knows. Real boards others publish
+(A500 / A500+ Rämixx500, A600 A600Reborn, A3000 ReAmiga 3000, A4000 rev B replica) are downloaded from their
+authors' repositories when you ask: the Download button in the board browser, or `morosa-run --get-boards`.
+Add your own with `"kicad_boards": {"A500+": "/path/to/board.kicad_pcb"}` in ~/.config/Morosa/morosa.json.

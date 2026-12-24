@@ -1,4 +1,4 @@
-#this belongs in apps/board/pcb_render.py - Version: 2
+#this belongs in apps/board/pcb_render.py - Version: 3
 # X-Seti - December 24 2026 - Morosa - Paint a KiCad board as it looks: mask, copper, pours, pads, vias, silk, chips.
 
 """
@@ -20,18 +20,57 @@ from PyQt6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF
 from apps.board import packages, parts
 from apps.board.chips import chip
 
-MASK = QColor(18, 82, 44)                 # solder mask over bare board
-COPPER_UNDER = {"F.Cu": QColor(40, 120, 62), "B.Cu": QColor(26, 98, 52)}  # copper seen through the mask
+MASK = QColor(26, 96, 52)                 # solder mask over bare board
+COPPER_UNDER = {"F.Cu": QColor(40, 120, 62), "B.Cu": QColor(26, 98, 52),   # copper seen through the mask
+                "In1.Cu": QColor(196, 120, 50), "In2.Cu": QColor(150, 90, 200)}   # inner layers, when shown: copper and violet
 PAD = QColor(196, 196, 188)               # tinned (HASL) pads
 SILK = QColor(235, 238, 230)
 LIT = QColor(255, 150, 40)
 
 # footprint value (upper case, contains) -> chip file
-CHIP_BY_VALUE = (("MC68000", "cpu_68000"), ("68EC020", "cpu_68ec020"), ("68030", "cpu_68030"), ("68040", "cpu_68040"),
-                 ("68882", "fpu_68882"), ("PAULA", "paula"), ("8364", "paula"), ("AGNUS", "fat_agnus"), ("ALICE", "alice"),
-                 ("LISA", "lisa"), ("DENISE", "denise_8362"), ("8373", "super_denise"), ("8362", "denise_8362"),
-                 ("GARY", "gary"), ("GAYLE", "gayle"), ("BUSTER", "buster"), ("RAMSEY", "ramsey"), ("AKIKO", "akiko"),
-                 ("8520", "cia_a"), ("KICKSTART", "kickstart_rom"), ("27C400", "kickstart_rom"), ("WD33C93", "wd33c93"))
+CHIP_BY_VALUE = (("68000", "cpu_68000"), ("68EC020", "cpu_68ec020"), ("68030", "cpu_68030"), ("68040", "cpu_68040"),
+                 ("68882", "fpu_68882"), ("68881", "fpu_68882"), ("PAULA", "paula"), ("8364", "paula"), ("ALICE", "alice"),
+                 ("8374", "alice"), ("AGNUS", "fat_agnus"), ("LISA", "lisa"), ("SUPER_DENISE", "super_denise"),
+                 ("8373", "super_denise"), ("DENISE", "denise_8362"), ("8362", "denise_8362"), ("8372", "fat_agnus"),
+                 ("8375", "fat_agnus"), ("8371", "fat_agnus"), ("8370", "fat_agnus"), ("GARY", "gary"), ("GAYLE", "gayle"),
+                 ("BUSTER", "buster"), ("RAMSEY", "ramsey"), ("AKIKO", "akiko"), ("DMAC", "dmac"), ("8520", "cia_a"),
+                 ("KICKSTART", "kickstart_rom"), ("27C400", "kickstart_rom"), ("27C220", "kickstart_rom"),
+                 ("62402", "kickstart_rom"), ("23C2100", "kickstart_rom"), ("WD33C93", "wd33c93"))
+
+
+def main_pads(fp: dict) -> dict:  #vers 1
+    """A footprint with only the pads its part's legs use: a surface-mount chip whose footprint also has a
+    couple of through-hole pads (mounting, test points) keeps its SMD pads."""
+    smd = [q for q in fp["pads"] if q["kind"] == "smd"]
+    if smd and len(smd) >= 0.8 * len(fp["pads"]) and len(smd) < len(fp["pads"]):
+        return dict(fp, pads=smd)
+    return fp
+
+
+def outline_path(b: dict, T) -> QPainterPath:  #vers 1
+    """The board's edge as one closed shape: its Edge.Cuts pieces joined end to end (the box if they don't join)."""
+    segs = [(a, c) for a, c in b["outline"]]
+    key = lambda q: (round(q[0], 1), round(q[1], 1))
+    path = QPainterPath()
+    while segs:
+        a, c = segs.pop(0)
+        loop = [a, c]
+        while True:
+            end = key(loop[-1])
+            nxt = next((i for i, (u, v) in enumerate(segs) if key(u) == end or key(v) == end), None)
+            if nxt is None:
+                break
+            u, v = segs.pop(nxt)
+            loop.append(v if key(u) == end else u)
+            if key(loop[-1]) == key(loop[0]):
+                break
+        if len(loop) > 3 and key(loop[-1]) == key(loop[0]):
+            path.addPolygon(QPolygonF([T(*q) for q in loop]))
+    if path.isEmpty():
+        x0, y0, x1, y1 = b["box"]
+        path.addRect(QRectF(T(x0, y0), T(x1, y1)))
+    path.setFillRule(Qt.FillRule.WindingFill)
+    return path
 
 
 def chip_for(value: str):  #vers 1
@@ -113,11 +152,13 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
             outline.lineTo(T(*c))
     p.setPen(Qt.PenStyle.NoPen)
     p.setBrush(MASK)
-    p.drawRect(QRectF(T(x0, y0), T(x1, y1)))
-    for layer in ("B.Cu", "F.Cu"):                  # pours first, then traces, back layer under front
+    edge = outline_path(b, T)
+    p.drawPath(edge)                                # the board, cut to its own edge
+    for layer in ("B.Cu", "In2.Cu", "In1.Cu", "F.Cu"):   # pours first, then traces, the far layers first
         if layer not in show:
             continue
         col = COPPER_UNDER[layer]
+        inner = layer.startswith("In")
         if lit:                                     # a signal is being traced: everything else steps back
             col = QColor(col.red() // 2 + 9, col.green() // 2 + 41, col.blue() // 2 + 22)
         p.setPen(Qt.PenStyle.NoPen)
@@ -125,7 +166,7 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
             if lay != layer:
                 continue
             c = LIT if net in lit else col
-            p.setBrush(QColor(c.red(), c.green(), c.blue(), 150 if layer == "B.Cu" else 255))
+            p.setBrush(QColor(c.red(), c.green(), c.blue(), 70 if inner else 40 if layer == "B.Cu" else 255))
             p.drawPolygon(QPolygonF([T(*q) for q in pts]))
         for (a, c), net, w in ((t[0:2], t[4], t[2]) for t in b["tracks"] if t[3] == layer and t[4] not in lit):
             pen = QPen(col.lighter(112), max(0.6, w * scale))
@@ -141,7 +182,7 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
             path.quadTo(T(2 * m[0] - (a[0] + c[0]) / 2, 2 * m[1] - (a[1] + c[1]) / 2), T(*c))
             p.drawPath(path)
     for t in b["tracks"]:                           # the traced signal, on top and easy to see at any zoom
-        if t[4] in lit and t[3] in show:
+        if t[4] in lit and (t[3] in show or t[3].startswith("In")):   # a traced signal shows on every layer
             pen = QPen(LIT if t[3] == "F.Cu" else LIT.darker(125), max(2.4, t[2] * scale))
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(pen)
@@ -190,6 +231,7 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
     for fp in b["footprints"]:                       # every other part: logic, resistors, capacitors ...
         if fp["side"] != "F.Cu" or (chips_on and chip_for(fp["value"])):
             continue
+        fp = main_pads(fp)
         r = parts.paint_part(p, fp, T, scale, (glow or {}).get(fp["ref"], 0.0), fp["ref"] == sel)
         if r is not None:
             boxes[fp["ref"]] = r
@@ -198,6 +240,7 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
             cid = chip_for(fp["value"])
             if not cid or fp["side"] != "F.Cu":
                 continue
+            fp = main_pads(fp)
             if cid == "cia_a":                      # which CIA: CIA-B sits on the high data byte (D8-D15)
                 d0 = next((pd for pd in fp["pads"] if pd["num"] == "33"), None)
                 if d0 and b["nets"].get(d0["net"], "").lstrip("/").upper() in ("D8", "D08"):

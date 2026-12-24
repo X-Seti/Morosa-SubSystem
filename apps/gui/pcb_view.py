@@ -1,4 +1,4 @@
-#this belongs in apps/gui/pcb_view.py - Version: 3
+#this belongs in apps/gui/pcb_view.py - Version: 4
 # X-Seti - December 24 2026 - Morosa - The real board: a KiCad layout with every trace, pour and part, live.
 
 """
@@ -260,10 +260,13 @@ class PcbCanvas(QWidget):
 class PcbWindow(QWidget):
     """The real board on the left, the chosen part's or net's page on the right."""
 
-    def __init__(self, machine, path: str, title: str = ""):  #vers 1
+    def __init__(self, machine, path: str, title: str = "", netlist: str = "", parts: str = "", note: str = ""):  #vers 2
         super().__init__()
         self.m = machine
         self.b = kicad.load(path)
+        if netlist or parts:                        # a board whose KiCad file lost its net or part names
+            kicad.merge_pads(self.b, netlist, parts)
+        self.note = note
         self.setWindowTitle(f"Board - {title or Path(path).name}")
         self.resize(1400, 860)
         self.fps = {f["ref"]: f for f in self.b["footprints"]}
@@ -288,9 +291,12 @@ class PcbWindow(QWidget):
         tools.addWidget(clear)
         sl.addLayout(tools)
         lay = QHBoxLayout()
-        for name, label in (("F.Cu", "Top copper"), ("B.Cu", "Bottom copper")):
+        for name, label in (("F.Cu", "Top"), ("In1.Cu", "Inner 1"), ("In2.Cu", "Inner 2"), ("B.Cu", "Bottom")):
+            if name not in self.b["layers"] and name.startswith("In"):
+                continue
             cb = QCheckBox(label)
-            cb.setChecked(True)
+            cb.setChecked(not name.startswith("In"))  # inner layers are inside the board: off until asked for
+            cb.setToolTip("Inner copper layer, hidden inside a real board" if name.startswith("In") else f"{label} copper")
             cb.toggled.connect(lambda on, n=name: self._layer(n, on))
             lay.addWidget(cb)
         live = QCheckBox("Live signals")
@@ -347,7 +353,9 @@ class PcbWindow(QWidget):
         self.icon.clear()
         n_t, n_v, n_p = len(self.b["tracks"]), len(self.b["vias"]), len(self.b["footprints"])
         self.head.setText(f"<b style='font-size:15px'>{html.escape(self.windowTitle()[8:])}</b>")
-        self.about.setText(f"{n_t} track segments, {n_v} vias, {n_p} parts, {len(self.b['nets'])} nets. "
+        layers = len(self.b["layers"]) or 2
+        self.about.setText((f"{html.escape(self.note)}<br><br>" if self.note else "") +
+                           f"{layers} copper layers, {n_t} track segments, {n_v} vias, {n_p} parts, {len(self.b['nets'])} nets. "
                            "Click a part for its page, or a pad to light its whole signal. Wheel zooms, drag moves, "
                            "double click fits the board.")
         self.table.setText("")

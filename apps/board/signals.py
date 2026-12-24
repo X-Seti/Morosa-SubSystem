@@ -86,12 +86,12 @@ def levels(board: dict, m) -> dict:  #vers 1
         if net in out or not name:
             continue
         nm = name.rsplit("/", 1)[-1].upper()
-        g = re.fullmatch(r"_C?IPL([012])", nm)
+        g = re.fullmatch(r"_C?IPL_?([012])", nm)
         if g:
             out[net] = 0 if lv >> int(g.group(1)) & 1 else 1
-        elif nm == "_INT2":
+        elif nm in ("_INT2", "_INT_2"):
             out[net] = 0 if m.ciaa.irq else 1
-        elif nm == "_INT6":
+        elif nm in ("_INT6", "_INT_6"):
             out[net] = 0 if m.ciab.irq else 1
         elif nm in ("_RST", "_HLT", "_BRST", "_RESET"):
             out[net] = 1

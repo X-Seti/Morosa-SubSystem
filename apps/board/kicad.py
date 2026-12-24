@@ -1,4 +1,4 @@
-#this belongs in apps/board/kicad.py - Version: 2
+#this belongs in apps/board/kicad.py - Version: 3
 # X-Seti - December 24 2026 - Morosa - Read a KiCad board (.kicad_pcb): every trace, via, pad, pour and part.
 
 """
@@ -11,6 +11,7 @@ y downwards, as KiCad keeps them. Nothing here draws; apps/gui/board_view.py doe
 ##Methods list -
 # parse_sexp
 # load
+# merge_pads
 # _rot
 
 import math
@@ -144,4 +145,84 @@ def load(path: str) -> dict:  #vers 1
     xs = [p[0] for seg in b["outline"] for p in seg] or [t[0][0] for t in b["tracks"]]
     ys = [p[1] for seg in b["outline"] for p in seg] or [t[0][1] for t in b["tracks"]]
     b["box"] = (min(xs), min(ys), max(xs), max(ys)) if xs else (0, 0, 100, 100)
+    return b
+
+
+def merge_pads(b: dict, netlist: str = "", parts: str = "") -> dict:  #vers 1
+    """Give a board read from KiCad the net names of a PADS netlist (*SIG* NAME then REF.PIN ...) and the
+    part names of a PADS schematic export (REF TYPE X Y ...), for boards whose KiCad file lost them."""
+    import re
+    if netlist:
+        names, by_pin, cur = {}, {}, None
+        for line in open(netlist, encoding="latin-1", errors="replace"):
+            if line.startswith("*SIG*"):
+                cur = line.split(None, 1)[1].strip() if len(line.split()) > 1 else None
+                if cur and cur not in names:
+                    names[cur] = len(b["nets"]) + len(names) + 1
+            elif line.startswith("*") and not line.startswith("*SIG"):
+                cur = None if line.strip() not in ("*NET*",) else cur
+            elif cur:
+                for tok in line.split():
+                    if "." in tok:
+                        by_pin[tuple(tok.rsplit(".", 1))] = names[cur]
+        for name, n in names.items():
+            b["nets"][n] = name
+        for fp in b["footprints"]:
+            for pd in fp["pads"]:
+                n = by_pin.get((fp["ref"], pd["num"]))
+                if n and not pd["net"]:
+                    pd["net"] = n
+        # tracks and vias take the net of a pad they touch, then of tracks they meet, layer by layer:
+        # copper changes layer only through a via or a through-hole pad
+        copper = b["layers"] or ["F.Cu", "B.Cu"]
+        at = {}
+        for fp in b["footprints"]:
+            for pd in fp["pads"]:
+                if pd["net"]:
+                    lays = copper if pd["kind"] == "thru_hole" or "*.Cu" in pd["layers"] else [l for l in pd["layers"] if l.endswith(".Cu")]
+                    for l in lays:
+                        at[(round(pd["x"], 2), round(pd["y"], 2), l)] = pd["net"]
+        tracks = [list(t) for t in b["tracks"]]
+        vias = [list(v) for v in b["vias"]]
+        for _ in range(80):                         # spread along connected copper until nothing changes
+            changed = False
+            for t in tracks:
+                if not t[4]:
+                    for end in (t[0], t[1]):
+                        n = at.get((round(end[0], 2), round(end[1], 2), t[3]))
+                        if n:
+                            t[4] = n
+                            changed = True
+                            break
+                if t[4]:
+                    for end in (t[0], t[1]):
+                        k = (round(end[0], 2), round(end[1], 2), t[3])
+                        if k not in at:
+                            at[k] = t[4]
+                            changed = True
+            for v in vias:
+                x, y = round(v[0][0], 2), round(v[0][1], 2)
+                if not v[3]:
+                    n = next((at[(x, y, l)] for l in copper if (x, y, l) in at), 0)
+                    if n:
+                        v[3] = n
+                        changed = True
+                if v[3]:
+                    for l in copper:
+                        if (x, y, l) not in at:
+                            at[(x, y, l)] = v[3]
+                            changed = True
+            if not changed:
+                break
+        b["tracks"] = [tuple(t) for t in tracks]
+        b["vias"] = [tuple(v) for v in vias]
+    if parts:
+        types = {}
+        for line in open(parts, encoding="latin-1", errors="replace"):
+            f = line.split()
+            if len(f) >= 4 and re.fullmatch(r"[A-Z]+[0-9]+[A-Z]?", f[0]) and re.fullmatch(r"-?[0-9]+", f[2]) and re.fullmatch(r"-?[0-9]+", f[3]):
+                types.setdefault(f[0], f[1])
+        for fp in b["footprints"]:
+            if fp["ref"] in types and (not fp["value"] or fp["value"].startswith("PACKAGE_")):
+                fp["value"] = types[fp["ref"]]
     return b
