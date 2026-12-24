@@ -202,7 +202,7 @@ def build_machine(profile: dict):  #vers 25
         fast_kb = 0
     chip_kb = 0 if p["preset"] in ("A3000", "A1200", "A4000", "A4000D", "CD32") else p.get("chip_kb", 0)
     board_fast = p["preset"] in ("A1200", "CD32") and fast_kb > 0
-    m = Amiga(p["preset"], 0 if board_fast else fast_kb, p["pal"], p["cpu"] or None, p.get("addr24", False) or (not p["cpu"] and p["preset"] in ("A1200", "CD32")), p.get("mhz", 0), p.get("chipset", ""), chip_kb, (p["snd_ch"], p["snd_bits"], p["snd_rate"]), p["slow_kb"], (p["port0"], p["port1"]), p["proc_kb"], (0, 1, 1, 2)[p.get("fpu", 3)], p.get("clx", 3))
+    m = Amiga(p["preset"], 0 if board_fast else fast_kb, p["pal"], p["cpu"] or None, p.get("addr24", False) or (not p["cpu"] and p["preset"] in ("A1200", "CD32")), p.get("mhz", 0), p.get("chipset", ""), chip_kb, (p["snd_ch"], p["snd_bits"], p["snd_rate"]), p["slow_kb"], (p["port0"], p["port1"]), p["proc_kb"], (0, 1, 1, 2)[p.get("fpu", 3)], p.get("clx", 3), p.get("cpu_core", ""))
     if m.akiko:
         m.akiko.c2p_on = p["c2p"]
     m.blitter.mode = p.get("blit", 0)

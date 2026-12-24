@@ -51,7 +51,7 @@ CORES = ("musashi", "m68k")
 def core_module(name: str = ""):  #vers 1
     """The extension module for a core name ('' = MOROSA_CORE, else musashi); None if it isn't built."""
     name = (name or os.environ.get("MOROSA_CORE", "") or "musashi").lower()
-    return m68k_ext if name == "m68k" else musashi_ext
+    return m68k_ext if name in ("m68k", "jit") else musashi_ext
 
 ILLEGAL = 0x4AFC
 SIZES = (0xFF, 0xFFFF, 0xFFFFFFFF)

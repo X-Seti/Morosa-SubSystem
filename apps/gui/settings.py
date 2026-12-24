@@ -226,6 +226,8 @@ class SettingsWindow(QMainWindow):
         self.addr24 = QCheckBox("24-bit Addressing")
         self.speed = QComboBox()
         self.speed.addItems(["Preset", "7 MHz", "14 MHz", "25 MHz", "50 MHz", "Fastest"])
+        self.core = QComboBox()                     # which C / Rust core runs the 68k code
+        self.core.addItems(["Musashi (compatible)", "m68k JIT (Rust)"])
         self.snd_out, self.snd_rate, self.snd_bits, self.snd_ch = QComboBox(), QComboBox(), QComboBox(), QComboBox()
         self.snd_out.addItems(["Qt default", "PipeWire"])
         self.snd_rate.addItems(["22050", "44100", "48000", "96000"])
@@ -344,7 +346,7 @@ class SettingsWindow(QMainWindow):
         self.nav.currentRowChanged.connect(self.pages.setCurrentIndex)
         for sig in (self.preset.currentTextChanged, self.cpu.currentIndexChanged, self.chip.currentIndexChanged, self.chipset.currentIndexChanged,
                     self.fast.valueChanged, self.slow.currentIndexChanged, self.z2.currentIndexChanged, self.z3.currentIndexChanged,
-                    self.proc.currentIndexChanged, self.addr24.toggled, self.speed.currentIndexChanged, self.pal.currentIndexChanged,
+                    self.proc.currentIndexChanged, self.addr24.toggled, self.speed.currentIndexChanged, self.core.currentIndexChanged, self.pal.currentIndexChanged,
                     self.cart.currentIndexChanged):
             sig.connect(lambda *_a: self._hw_refresh())
         self._hw_refresh()
@@ -403,8 +405,17 @@ class SettingsWindow(QMainWindow):
         row.addWidget(QLabel("CPU"))
         row.addWidget(self.cpu, 1)
         row.addWidget(QLabel("Speed"))
-        self.speed.setToolTip("Preset: model default. Higher runs more CPU per chip cycle")
+        self.speed.setToolTip("Preset: model default. Higher runs more CPU per chip cycle. Fastest: all the host time a frame leaves")
         row.addWidget(self.speed, 1)
+        lo.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Core"))
+        from apps.core.cpu_native import available
+        if not available("m68k"):
+            self.core.model().item(1).setEnabled(False)
+            self.core.setItemText(1, "m68k JIT (Rust) - build it: python3 build_m68k.py")
+        self.core.setToolTip("Musashi: cycle counted, the compatible choice. m68k: Rust core with a JIT; faster on tight loops, cycle timing approximate")
+        row.addWidget(self.core, 1)
         lo.addLayout(row)
         fg = QGroupBox("FPU")
         fl = QHBoxLayout(fg)
@@ -1163,6 +1174,7 @@ class SettingsWindow(QMainWindow):
         self.chip.setCurrentIndex({256: 1, 512: 2, 1024: 3, 2048: 4, 8192: 5}.get(p.get("chip_kb", 0), 0))
         self.chipset.setCurrentIndex({"ocs": 1, "ecs": 2}.get(p.get("chipset", ""), 0))
         self.speed.setCurrentIndex(self.SPEEDS.index(p.get("mhz", 0)) if p.get("mhz", 0) in self.SPEEDS else 0)
+        self.core.setCurrentIndex(1 if p.get("cpu_core", "") in ("m68k", "jit") else 0)
         self.pal.setCurrentIndex(0 if p["pal"] else 1)
         self.boards.setText(",".join(str(k) for k in p["boards_kb"]))
         self.audio.setChecked(p["audio"])
@@ -1209,7 +1221,7 @@ class SettingsWindow(QMainWindow):
                 "fast_mb": self.fast.value(), "addr24": self.addr24.isChecked(), "fpu": next(i for i, r in enumerate(self.fpu) if r.isChecked()), "clx": next(i for i, r in enumerate(self.clx) if r.isChecked()), "chipset": ("", "ocs", "ecs")[self.chipset.currentIndex()], "c2p": self.c2p.isChecked(), "z2_kb": (0, 512, 1024, 2048, 4096, 8192)[self.z2.currentIndex()], "z3_kb": (0, 16384, 32768, 65536, 131072, 262144, 524288, 1048576)[self.z3.currentIndex()],
                 "proc_kb": (0, 4096, 8192, 16384, 32768, 65536, 131072, 262144)[self.proc.currentIndex()], "df_write": [not c.isChecked() for c in self.dfwp], "vkeyboard": self.vkbd.isChecked(), "pause_unfocus": self.pause_unfocus.isChecked(), "rctrl": self.rctrl.isChecked(), "rtg": self.rtg.isChecked(), "blit": int(self.blit[0].isChecked()), "snd_filter": self.snd_filter.currentIndex(), "snd_sep": self.snd_sep.value(), "port0": ("mouse", "joy", "none", "cd32")[self.port0.currentIndex()], "port1": ("mouse", "joy", "none", "cd32")[self.port1.currentIndex()], "mouse": ("magic", "capture")[self.mouse_mode.currentIndex()], "slow_kb": (0, 512, 1024, 1792)[self.slow.currentIndex()], "disp_line": self.disp_line.currentIndex(), "disp_filter": self.disp_filter.currentIndex(), "disp_aspect": self.disp_aspect.currentIndex(), "disp_scale": self.disp_scale.currentIndex(), "disp_skip": self.disp_skip.currentIndex(),
                 "snd_out": ("qt", "pipewire")[self.snd_out.currentIndex()], "snd_rate": int(self.snd_rate.currentText()),
-                "snd_bits": (8, 16, 24, 32)[self.snd_bits.currentIndex()], "snd_ch": int(self.snd_ch.currentText()), "swapper": [self.swap.item(i).text() for i in range(self.swap.count())], "chip_kb": (0, 256, 512, 1024, 2048, 8192)[self.chip.currentIndex()], "mhz": self.SPEEDS[self.speed.currentIndex()], "pal": self.pal.currentIndex() == 0, "rom": self.rom.text(), "ext_rom": self.ext_rom.text(), "xfer": self.xfer.text(), "cart": self.cart.currentText(), "rtc": self.rtc.isChecked(), "bootstrap": self.bootstrap.text(),
+                "snd_bits": (8, 16, 24, 32)[self.snd_bits.currentIndex()], "snd_ch": int(self.snd_ch.currentText()), "swapper": [self.swap.item(i).text() for i in range(self.swap.count())], "chip_kb": (0, 256, 512, 1024, 2048, 8192)[self.chip.currentIndex()], "mhz": self.SPEEDS[self.speed.currentIndex()], "cpu_core": ("musashi", "m68k")[self.core.currentIndex()], "pal": self.pal.currentIndex() == 0, "rom": self.rom.text(), "ext_rom": self.ext_rom.text(), "xfer": self.xfer.text(), "cart": self.cart.currentText(), "rtc": self.rtc.isChecked(), "bootstrap": self.bootstrap.text(),
                 "df": [e.text() for e in self.df], "hd": [e.text() for e in self.hd], "hd_pri": [c.value() for c in self.hd_pri], "hd_ss": [e.text() for e in self.hd_ss], "hd_limit": [c.value() for c in self.hd_limit], "hdf_write": self.hdf_write.isChecked(), "hf_heads": self.hf_heads.value(), "hf_spt": self.hf_spt.value(),
                 "boards_kb": boards, "audio": self.audio.isChecked(), "status": self.status.isChecked(), "trim": self.trim.isChecked(),
                 "joykeys": {a: b.key for a, b in self.joykeys.items() if b.key}}

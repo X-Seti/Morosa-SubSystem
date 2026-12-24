@@ -1,4 +1,4 @@
-// this belongs in apps/core/m68k_rs/src/lib.rs - Version: 2
+// this belongs in apps/core/m68k_rs/src/lib.rs - Version: 4
 // X-Seti - December 24 2026 - Morosa - the m68k (Rust, MIT) CPU core with its trace JIT, for Python.
 //
 // The same interface as apps/core/musashi/glue.c (musashi_ext.Core), so the OS layer's NativeCPU can
@@ -11,6 +11,10 @@
 // chipset window) goes to the Python read / write callables. An ILLEGAL comes back out of the batch
 // and is offered to the Python hook outside it, so the hook can read and change everything.
 // run_batch counts instructions, not cycles: execute() treats 4 cycles as one instruction.
+// set_sync(f) is called as f(cycles done in this execute) before each Python access, like Musashi's,
+// so the chipset's beam position follows the CPU (counted from the batch boundaries m68k reports).
+// A callback that maps memory (Zorro autoconfig) or changes the interrupt level while a batch runs is
+// queued: the batch ends at the next boundary and the change is made before the next one starts.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -22,6 +26,7 @@ use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 
 const CYCLES_PER_INSTRUCTION: u64 = 4;
+const DETACH_MIN: u32 = 20000;
 
 struct Region {
     base: u32,
@@ -40,9 +45,21 @@ struct Bus {
     end: Rc<Cell<bool>>,
     error: Rc<RefCell<Option<PyErr>>>,
     touches: Rc<Cell<u64>>,
+    sync_cb: Option<Py<PyAny>>,
+    done: Rc<Cell<u64>>,                           // instructions finished before this batch
+    retired: u32,                                  // instructions finished in this batch (last boundary)
 }
 
 impl Bus {
+    fn sync(&self, py: Python<'_>) {
+        if let Some(f) = &self.sync_cb {
+            let c = (self.done.get() + self.retired as u64) * CYCLES_PER_INSTRUCTION;
+            if let Err(e) = f.call1(py, (c,)) {
+                self.fail(e);
+            }
+        }
+    }
+
     #[inline]
     fn host(&self, a: u32, n: u32) -> Option<*mut u8> {
         if (a as u64) + (n as u64) <= self.ram_len as u64 {
@@ -74,17 +91,21 @@ impl Bus {
     }
 
     fn py_read(&self, a: u32, size: u32) -> u32 {
-        Python::attach(|py| match self.read_cb.call1(py, (a, size)).and_then(|v| v.extract::<u64>(py)) {
+        Python::attach(|py| {
+            self.sync(py);
+            match self.read_cb.call1(py, (a, size)).and_then(|v| v.extract::<u64>(py)) {
             Ok(v) => v as u32,
             Err(e) => {
                 self.fail(e);
                 0
+            }
             }
         })
     }
 
     fn py_write(&self, a: u32, size: u32, v: u32) {
         Python::attach(|py| {
+            self.sync(py);
             if let Err(e) = self.write_cb.call1(py, (a, size, v)) {
                 self.fail(e);
             }
@@ -149,18 +170,25 @@ impl AddressBus for Bus {
     fn take_boundary_request(&mut self) -> bool {
         self.end.get()
     }
+    fn batch_boundary(&mut self, retired: u32, _pc: u32, _sr: u16) -> bool {
+        self.retired = retired;
+        self.end.get()
+    }
+    fn wants_batch_boundaries(&mut self) -> bool {
+        self.sync_cb.is_some()
+    }
+    // Memory below the address mask goes straight to the windows; an access above it (a 24-bit
+    // machine's mirror) misses them and comes through the bus, which masks it.
     fn fast_mem(&mut self) -> Option<FastMem> {
-        if self.amask != 0xFFFF_FFFF || self.ram_len == 0 {
-            return None; // 24-bit addressing: every access must be masked, so no direct windows
+        if self.ram_len == 0 || self.ram_len - 1 > self.amask {
+            return None;
         }
         Some(FastMem { ptr: self.ram, base: 0, len: self.ram_len })
     }
     fn fast_mem_regions(&mut self) -> [Option<FastMemRegion>; MAX_FAST_MEM_REGIONS] {
         let mut out = [None; MAX_FAST_MEM_REGIONS];
-        if self.amask != 0xFFFF_FFFF {
-            return out;
-        }
-        for (slot, r) in out.iter_mut().zip(self.regions.iter()) {
+        let mask = self.amask;
+        for (slot, r) in out.iter_mut().zip(self.regions.iter().filter(|r| r.len > 0 && r.base.wrapping_add(r.len - 1) <= mask && r.base <= mask)) {
             *slot = Some(FastMemRegion { ptr: r.ptr, base: r.base, len: r.len, writable: r.writable });
         }
         out
@@ -205,7 +233,10 @@ struct Core {
     error: Rc<RefCell<Option<PyErr>>>,
     touches: Rc<Cell<u64>>,
     irq: Cell<u8>,
-    done: Cell<u64>,
+    irq_new: Cell<bool>,
+    pc_seen: Cell<(u32, u32)>,                     // PC and PPC at the last batch exit, for reads during one
+    pending: RefCell<Vec<Region>>,
+    done: Rc<Cell<u64>>,
     model: u32,
 }
 
@@ -224,6 +255,35 @@ fn buffer(obj: &Bound<'_, PyAny>) -> PyResult<(PyBuffer<u8>, *mut u8, u32)> {
     Ok((b, ptr, len))
 }
 
+impl Core {
+    /// Map queued memory and take a queued interrupt level; while a batch runs, ask it to end instead.
+    fn apply_pending(&self) -> PyResult<()> {
+        let Ok(mut bus) = self.bus.try_borrow_mut() else {
+            self.end.set(true);
+            return Ok(());
+        };
+        for r in self.pending.borrow_mut().drain(..) {
+            if r.writable {
+                if bus.regions.len() >= MAX_FAST_MEM_REGIONS {
+                    return Err(PyRuntimeError::new_err("too many memory regions"));
+                }
+                bus.regions.insert(0, r);
+            } else {
+                bus.regions.retain(|x| x.writable);
+                bus.regions.push(r);
+            }
+        }
+        drop(bus);
+        if self.irq_new.get() {
+            if let Ok(mut cpu) = self.cpu.try_borrow_mut() {
+                cpu.set_irq(self.irq.get());
+                self.irq_new.set(false);
+            }
+        }
+        Ok(())
+    }
+}
+
 #[pymethods]
 impl Core {
     #[new]
@@ -232,6 +292,7 @@ impl Core {
         let end = Rc::new(Cell::new(false));
         let error = Rc::new(RefCell::new(None));
         let touches = Rc::new(Cell::new(0));
+        let done = Rc::new(Cell::new(0));
         let mut cpu = CpuCore::new();
         cpu.set_cpu_type(cpu_type(model)?);
         cpu.fpu_present = model >= 68020;
@@ -245,6 +306,9 @@ impl Core {
             end: end.clone(),
             error: error.clone(),
             touches: touches.clone(),
+            sync_cb: None,
+            done: done.clone(),
+            retired: 0,
         };
         Ok(Core {
             cpu: RefCell::new(cpu),
@@ -255,7 +319,10 @@ impl Core {
             error,
             touches,
             irq: Cell::new(0),
-            done: Cell::new(0),
+            irq_new: Cell::new(false),
+            pc_seen: Cell::new((0, 0)),
+            pending: RefCell::new(Vec::new()),
+            done,
             model,
         })
     }
@@ -271,22 +338,16 @@ impl Core {
 
     fn set_rom(&self, rom: &Bound<'_, PyAny>, base: u32) -> PyResult<()> {
         let (b, ptr, len) = buffer(rom)?;
-        let mut bus = self.bus.borrow_mut();
-        bus.regions.retain(|r| r.writable);
-        bus.regions.push(Region { base, len, ptr, writable: false });
         self.bufs.borrow_mut().push(b);
-        Ok(())
+        self.pending.borrow_mut().push(Region { base, len, ptr, writable: false });
+        self.apply_pending()
     }
 
     fn add_ram(&self, base: u32, buf: &Bound<'_, PyAny>) -> PyResult<()> {
         let (b, ptr, len) = buffer(buf)?;
-        let mut bus = self.bus.borrow_mut();
-        if bus.regions.len() >= MAX_FAST_MEM_REGIONS {
-            return Err(PyRuntimeError::new_err("too many memory regions"));
-        }
-        bus.regions.insert(0, Region { base, len, ptr, writable: true });
         self.bufs.borrow_mut().push(b);
-        Ok(())
+        self.pending.borrow_mut().push(Region { base, len, ptr, writable: true });
+        self.apply_pending()
     }
 
     fn set_trace(&self, _pcs: &Bound<'_, PyAny>) {}
@@ -295,7 +356,9 @@ impl Core {
         Vec::new()
     }
 
-    fn set_sync(&self, _f: &Bound<'_, PyAny>) {}
+    fn set_sync(&self, f: &Bound<'_, PyAny>) {
+        self.bus.borrow_mut().sync_cb = if f.is_none() { None } else { Some(f.clone().unbind()) };
+    }
 
     fn set_illg(&self, f: &Bound<'_, PyAny>) {
         *self.illg.borrow_mut() = if f.is_none() { None } else { Some(f.clone().unbind()) };
@@ -318,22 +381,42 @@ impl Core {
     fn execute(&self, py: Python<'_>, cycles: u64) -> PyResult<u64> {
         let budget = (cycles / CYCLES_PER_INSTRUCTION).max(1) as u32;
         let mut left = budget;
-        self.end.set(false);
         self.done.set(0);
         loop {
+            self.apply_pending()?;
+            self.end.set(false);
             let (res, ppc) = {
                 let mut cpu = self.cpu.borrow_mut();
                 let mut bus = self.bus.borrow_mut();
+                if cpu.stopped != 0 {
+                    // run_batch doesn't wake a STOPped CPU: the cycle-counted entry takes the interrupt
+                    if !cpu.check_interrupts() {
+                        self.done.set(budget as u64); // like Musashi: a stopped CPU uses the whole piece
+                        break;
+                    }
+                    cpu.execute(&mut *bus, 1);
+                    cpu.stopped = 0;
+                }
                 // Run without Python's lock, so the window can draw on another core meanwhile; the bus
                 // takes the lock back only for its Python callbacks (the chipset window).
+                bus.retired = 0;
                 let job = Batch { cpu: &mut *cpu as *mut CpuCore, bus: &mut *bus as *mut Bus, left };
-                let r = py.detach(move || job.run());
+                // Only long pieces are worth handing the lock over: the full machine runs one scan line
+                // at a time, where the switch would cost more than the line.
+                let r = if left >= DETACH_MIN { py.detach(move || job.run()) } else { job.run() };
+                self.pc_seen.set((cpu.pc, cpu.ppc));
                 (r, cpu.ppc)
             };
             left = left.saturating_sub(res.instructions);
             self.done.set(self.done.get() + res.instructions as u64);
             match res.exit {
-                BatchExit::BudgetExhausted | BatchExit::BoundaryRequested | BatchExit::Stopped => break,
+                BatchExit::Stopped => {
+                    if !self.cpu.borrow().check_interrupts() {
+                        self.done.set(budget as u64);
+                        break;
+                    }
+                }
+                BatchExit::BudgetExhausted | BatchExit::BoundaryRequested => break,
                 BatchExit::WatchedPc { .. } => break,
                 BatchExit::IllegalInstruction { opcode } => {
                     let hook = self.illg.borrow().as_ref().map(|f| f.clone_ref(py));
@@ -388,7 +471,14 @@ impl Core {
 
     /// A register by Musashi's number (m68k.h m68k_register_t).
     fn reg(&self, n: u32) -> PyResult<u32> {
-        let cpu = self.cpu.try_borrow().map_err(|_| PyRuntimeError::new_err("CPU is running"))?;
+        let Ok(cpu) = self.cpu.try_borrow() else {
+            return match n {                           // asked from a callback inside a batch
+                16 => Ok(self.pc_seen.get().0),
+                29 => Ok(self.pc_seen.get().1),
+                31 => Ok(self.model),
+                _ => Err(PyRuntimeError::new_err("CPU is running")),
+            };
+        };
         Ok(match n {
             0..=7 => cpu.dar[n as usize],
             8..=15 => cpu.dar[n as usize],
@@ -437,10 +527,11 @@ impl Core {
 
     #[setter]
     fn set_irq_level(&self, v: u8) -> PyResult<()> {
+        // Always passed on: like Musashi, taking an interrupt clears the CPU's level, and the chipset
+        // asserts it again before each piece of work while the request stands.
         self.irq.set(v & 7);
-        let mut cpu = self.cpu.try_borrow_mut().map_err(|_| PyRuntimeError::new_err("CPU is running"))?;
-        cpu.set_irq(v & 7);
-        Ok(())
+        self.irq_new.set(true);
+        self.apply_pending()
     }
 
     #[getter]

@@ -109,7 +109,7 @@ FAST_MAX_RATIO = 400
 class Amiga:
     """One hardware Amiga. Chipsets that are not written yet refuse to start."""
 
-    def __init__(self, preset: str = "A500", fast_kb: int = 0, pal: bool = True, cpu: int = None, addr24: bool = False, mhz: float = 0, chipset: str = "", chip_kb: int = 0, snd: tuple = (4, 8, 44100), slow_kb: int = 0, ports: tuple = ("mouse", "joy"), proc_kb: int = 0, fpu: int = 2, clx: int = 3):  #vers 16
+    def __init__(self, preset: str = "A500", fast_kb: int = 0, pal: bool = True, cpu: int = None, addr24: bool = False, mhz: float = 0, chipset: str = "", chip_kb: int = 0, snd: tuple = (4, 8, 44100), slow_kb: int = 0, ports: tuple = ("mouse", "joy"), proc_kb: int = 0, fpu: int = 2, clx: int = 3, core: str = ""):  #vers 17
         model, base_chipset, preset_chip, _ = PRESETS[preset]
         chip_kb = chip_kb if chip_kb in (256, 512, 1024, 2048) or chip_kb == 8192 and preset == "A4000T" else preset_chip
         chipset = chipset if chipset in ("ocs", "ecs") and base_chipset != "aga" else base_chipset
@@ -122,7 +122,7 @@ class Amiga:
         self.bus.open_bus = preset not in ("A3000", "A4000", "A4000D", "A4000T")
         self.bus.open_ranges = [(0x200000 if chip_kb <= 2048 else 0x800000, 0xA00000), (0xC00000, 0xD80000), (0xF00000, 0xF80000), (0x1000000, 0x10000000), (0xDD0000, 0xDE0000)]
         self.bus.open_value = 0xFFFFFFFF if chipset != "aga" and preset not in MOBO_PRESETS else 0
-        self.cpu = M68K(self.bus, model)
+        self.cpu = M68K(self.bus, model, core)
         self.cpu.core.set_fpu(fpu)
         if addr24 and model >= 68020:
             self.cpu.core.set_amask(0xFFFFFF)
