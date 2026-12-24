@@ -1,0 +1,228 @@
+#this belongs in apps/gui/board_view.py - Version: 1
+# X-Seti - December 24 2026 - Morosa - Board view: the running machine's chips on its board, lit by their work.
+
+"""
+A window beside the machine: its motherboard with each chip drawn to scale in its package, the buses
+between them, and a glow on every chip as hard as it is working. Click a chip for what it does and
+its live registers. Ctrl+F11 in the machine window opens it.
+"""
+
+##Methods list -
+##class BoardCanvas: -
+# __init__
+# chip_at
+# mousePressEvent
+# paintEvent
+# tick
+##class BoardWindow: -
+# __init__
+# closeEvent
+# select
+# _refresh
+##functions -
+# board_for
+
+import html
+import importlib
+import pkgutil
+
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
+from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PyQt6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSplitter, QVBoxLayout, QWidget
+
+from apps.board import boards, packages
+from apps.board.chips import chip
+
+PCB = QColor(24, 92, 52)
+PCB_EDGE = QColor(14, 60, 32)
+
+
+def board_for(preset: str):  #vers 1
+    """The BOARD dict drawn for a machine preset, or None."""
+    for info in pkgutil.iter_modules(boards.__path__):
+        mod = importlib.import_module(f"apps.board.boards.{info.name}")
+        b = getattr(mod, "BOARD", None)
+        if b and preset in b.get("presets", ()):
+            return b
+    return None
+
+
+class BoardCanvas(QWidget):
+    """The board itself."""
+
+    def __init__(self, machine, board, on_pick):  #vers 1
+        super().__init__()
+        self.m, self.b, self.on_pick = machine, board, on_pick
+        self.glow = {key: 0.0 for key, *_ in board["chips"]}
+        self.boxes = {}
+        self.sel = None
+        self.phase = 0.0
+        self.setMinimumSize(560, 380)
+        self.setMouseTracking(True)
+
+    def tick(self) -> None:  #vers 1
+        for key, cid, *_ in self.b["chips"]:
+            try:
+                v = float(chip(cid).activity(self.m))
+            except Exception:
+                v = 0.0
+            self.glow[key] = self.glow[key] * 0.6 + max(0.0, min(1.0, v)) * 0.4
+        self.phase = (self.phase + 1.5) % 1000
+        self.update()
+
+    def _layout(self):  #vers 1
+        bw, bh = self.b["size"]
+        s = min((self.width() - 20) / bw, (self.height() - 20) / bh)
+        ox, oy = (self.width() - bw * s) / 2, (self.height() - bh * s) / 2
+        return s, ox, oy
+
+    def paintEvent(self, e) -> None:  #vers 1
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor(30, 30, 32))
+        s, ox, oy = self._layout()
+        bw, bh = self.b["size"]
+        p.setPen(QPen(PCB_EDGE, 3))
+        p.setBrush(PCB)
+        p.drawRoundedRect(QRectF(ox, oy, bw * s, bh * s), 4 * s, 4 * s)
+        at = {key: (ox + x * s, oy + y * s) for key, _, x, y, *_ in self.b["chips"]}
+        for name, colour, keys in self.b["buses"]:     # traces: under the chips, moving while in use
+            head = keys[0]
+            for k in keys[1:]:
+                if head not in at or k not in at:
+                    continue
+                busy = max(self.glow.get(head, 0), self.glow.get(k, 0))
+                (x0, y0), (x1, y1) = at[head], at[k]
+                path = QPainterPath(QPointF(x0, y0))
+                path.lineTo(QPointF(x1, y0))
+                path.lineTo(QPointF(x1, y1))
+                c = QColor(colour)
+                c.setAlpha(110 + int(140 * busy))
+                pen = QPen(c, max(1.5, 0.9 * s))
+                if busy > 0.05:
+                    pen.setStyle(Qt.PenStyle.DashLine)
+                    pen.setDashOffset(-self.phase * (0.5 + busy))
+                p.setPen(pen)
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                p.drawPath(path)
+        self.boxes = {}
+        for key, cid, x, y, rot, label in self.b["chips"]:
+            c = chip(cid).CHIP
+            cx, cy = at[key]
+            box = packages.draw(p, c["package"], cx, cy, s, rot, label or c["name"],
+                                c["part"], self.glow[key], key == self.sel)
+            self.boxes[key] = box
+        p.setPen(QColor(200, 220, 200))
+        f = QFont("sans")
+        f.setPixelSize(12)
+        p.setFont(f)
+        p.drawText(QRectF(ox + 8, oy + bh * s - 22, bw * s - 16, 18), Qt.AlignmentFlag.AlignLeft,
+                   f"{self.b['name']}  ·  {self.b.get('note', '')}")
+        y = oy + 8                                      # key to the buses
+        for name, colour, _ in self.b["buses"]:
+            p.setPen(QPen(QColor(colour), 3))
+            p.drawLine(QPointF(ox + bw * s - 250, y + 7), QPointF(ox + bw * s - 228, y + 7))
+            p.setPen(QColor(220, 230, 220))
+            f.setPixelSize(10)
+            p.setFont(f)
+            p.drawText(QRectF(ox + bw * s - 222, y, 220, 14), Qt.AlignmentFlag.AlignLeft, name.split(":")[0])
+            y += 15
+        p.end()
+
+    def chip_at(self, pos):  #vers 1
+        for key, box in self.boxes.items():
+            if box.adjusted(-3, -3, 3, 3).contains(QPointF(pos)):
+                return key
+        return None
+
+    def mousePressEvent(self, e) -> None:  #vers 1
+        key = self.chip_at(e.position())
+        if key:
+            self.sel = key
+            self.on_pick(key)
+            self.update()
+
+    def mouseMoveEvent(self, e) -> None:  #vers 1
+        key = self.chip_at(e.position())
+        self.setCursor(Qt.CursorShape.PointingHandCursor if key else Qt.CursorShape.ArrowCursor)
+        if key:
+            cid = dict((k, c) for k, c, *_ in self.b["chips"])[key]
+            c = chip(cid).CHIP
+            self.setToolTip(f"{c['name']} - {c['role']} ({c['package']})")
+
+
+class BoardWindow(QWidget):
+    """The board on the left, the chosen chip's page on the right."""
+
+    def __init__(self, machine, preset: str):  #vers 1
+        super().__init__()
+        self.m = machine
+        self.b = board_for(preset)
+        self.setWindowTitle(f"Board - {self.b['name'] if self.b else preset}")
+        self.resize(1180, 640)
+        lo = QHBoxLayout(self)
+        lo.setContentsMargins(0, 0, 0, 0)
+        if self.b is None:
+            lo.addWidget(QLabel(f"  No board drawing for the {preset} yet."))
+            return
+        split = QSplitter()
+        self.canvas = BoardCanvas(machine, self.b, self.select)
+        split.addWidget(self.canvas)
+        side = QWidget()
+        sl = QVBoxLayout(side)
+        self.icon = QLabel()
+        self.head = QLabel()
+        self.head.setWordWrap(True)
+        top = QHBoxLayout()
+        top.addWidget(self.icon)
+        top.addWidget(self.head, 1)
+        sl.addLayout(top)
+        self.about = QLabel("Click a chip to see what it does and what it is doing.")
+        self.about.setWordWrap(True)
+        sl.addWidget(self.about)
+        self.regs = QLabel()
+        self.regs.setTextFormat(Qt.TextFormat.RichText)
+        self.regs.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self.regs.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        scroll = QScrollArea()
+        scroll.setWidget(self.regs)
+        scroll.setWidgetResizable(True)
+        sl.addWidget(scroll, 1)
+        split.addWidget(side)
+        split.setSizes([800, 380])
+        lo.addWidget(split)
+        self.key = None
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._refresh)
+        self.timer.start(100)
+
+    def select(self, key: str) -> None:  #vers 1
+        self.key = key
+        cid = dict((k, c) for k, c, *_ in self.b["chips"])[key]
+        c = chip(cid).CHIP
+        self.icon.setPixmap(packages.icon(c["package"], "", 64))
+        self.head.setText(f"<b style='font-size:15px'>{html.escape(c['name'])}</b> &nbsp; {html.escape(c['role'])}<br>"
+                          f"{html.escape(c['part'])}{' · ' + html.escape(c['maker']) if c['maker'] else ''}<br>"
+                          f"{html.escape(c['package'])}")
+        self.about.setText(f"{html.escape(c['about'])}<br><br><i>Emulated in {html.escape(c['code'])}</i>")
+        self._refresh()
+
+    def _refresh(self) -> None:  #vers 1
+        self.canvas.tick()
+        if not self.key:
+            return
+        cid = dict((k, c) for k, c, *_ in self.b["chips"])[self.key]
+        try:
+            rows = chip(cid).registers(self.m)
+        except Exception as e:                         # a register that can't be read just now
+            rows = [("", f"({e})")]
+        busy = self.canvas.glow.get(self.key, 0.0)
+        bar = "█" * round(busy * 20) + "·" * (20 - round(busy * 20))
+        out = [f"<tr><td><b>Working</b></td><td><span style='color:#ff8c28'>{bar}</span> {busy * 100:3.0f}%</td></tr>"]
+        out += [f"<tr><td valign='top'><b>{html.escape(n)}</b>&nbsp;&nbsp;</td><td>{html.escape(v)}</td></tr>" for n, v in rows]
+        self.regs.setText("<table style='font-family:monospace'>" + "".join(out) + "</table>")
+
+    def closeEvent(self, e) -> None:  #vers 1
+        if hasattr(self, "timer"):
+            self.timer.stop()
+        super().closeEvent(e)

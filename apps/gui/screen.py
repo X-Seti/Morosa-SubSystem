@@ -1,4 +1,4 @@
-#this belongs in apps/gui/screen.py - Version: 28
+#this belongs in apps/gui/screen.py - Version: 29
 # X-Seti - November 17 2026 - Morosa - Morosa Machine Screen.
 
 """
@@ -534,7 +534,16 @@ class MachineScreen(QWidget):
                 p.drawText(cx, y + 4 + fm.ascent(), " | ")
                 cx += gap
 
-    def keyPressEvent(self, e) -> None:  #vers 10
+    def show_board(self) -> None:  #vers 1
+        """The machine's board with its chips, lit by their work (apps/gui/board_view.py)."""
+        from apps.gui.board_view import BoardWindow
+        if getattr(self, "board_win", None) is None:
+            self.capture(False)
+            self.board_win = BoardWindow(self.m, getattr(self.m, "preset", ""))
+        self.board_win.show()
+        self.board_win.raise_()
+
+    def keyPressEvent(self, e) -> None:  #vers 11
         mod = e.modifiers()
         if e.key() in (Qt.Key.Key_Print, Qt.Key.Key_F10, Qt.Key.Key_F11, Qt.Key.Key_F12, Qt.Key.Key_ScrollLock):
             if e.isAutoRepeat():
@@ -545,6 +554,8 @@ class MachineScreen(QWidget):
                 self.profile_start() if mod & Qt.KeyboardModifier.ShiftModifier else self.state_dump()
             elif e.key() == Qt.Key.Key_ScrollLock:
                 self.toggle_vkeyboard()
+            elif e.key() == Qt.Key.Key_F11 and mod & Qt.KeyboardModifier.ControlModifier:
+                self.show_board()                               # Ctrl+F11: the board view
             elif e.key() == Qt.Key.Key_F11:
                 self.hud = not self.hud
                 self.update()

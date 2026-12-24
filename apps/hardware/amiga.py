@@ -361,7 +361,7 @@ class Amiga:
         return {"FD": any(d.motor for d in self.drives), "HD": now[0] != last[0], "CD": now[2] != last[2],
                 "RAM": now[1] != last[1], "CPU": not self.cpu.stopped, "HostFS": now[3] != last[3]}
 
-    def load(self) -> dict:  #vers 1
+    def load(self) -> dict:  #vers 2
         """How hard each part worked since the last call, 0 to 1 (the status lights' red lines):
         FD disk words moved against what DMA can move, HD transfers, CD sectors against a double-speed
         drive, RAM expansion accesses (log scale), CPU share of the time not stopped, HostFS operations."""
@@ -374,12 +374,13 @@ class Amiga:
         cap = lambda v: max(0.0, min(1.0, v))
         fd = d[1] / (frames * 313 * 2)                   # 313 lines a frame, 2 words a line
         motor = any(dr.motor for dr in self.drives)
-        return {"FD": cap(fd) if fd else (0.05 if motor else 0.0),
+        self.load_now = {"FD": cap(fd) if fd else (0.05 if motor else 0.0),
                 "HD": cap(d[2] / (frames * 16)),
                 "CD": cap(d[3] / (frames * 3)),          # 150 sectors a second (2x) is 3 a frame
                 "RAM": cap(math.log10(1 + d[4] / frames) / 4) if d[4] else 0.0,
                 "CPU": d[6] / d[5] if d[5] else 0.0,
                 "HostFS": cap(d[7] / (frames * 4))}
+        return self.load_now                         # kept for the board view, which reads it without taking it
 
     def add_board(self, board) -> None:  #vers 3
         if hasattr(board, "attach"):
