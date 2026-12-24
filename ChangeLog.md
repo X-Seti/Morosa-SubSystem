@@ -1,5 +1,6 @@
 # Morosa ChangeLog
 
+- Dec 24 2026 - Full machine: CPU speed "Fastest" (Settings, CPU speed). The CPU gets whatever host time a frame leaves (12 ms of each 20 ms PAL frame), adjusting every frame while it is busy. SysInfo on the A1200 here: 3,652 Dhrystones (3.81 MIPS) at the preset speed, 83,696 (87.36 MIPS) on Fastest.
 - Dec 24 2026 - morosa-run NAME finds NAME.adf, .adz, .iso, .lha and the other known endings when NAME itself isn't there.
 - Dec 24 2026 - Status lights show how hard each part works: the red line under FD | HD | CD | RAM | CPU | HostFS runs from a dot to the full width with the load (FD: disk words moved against what DMA can move, a dot while the motor only runs; HD transfers; CD sectors against a double-speed drive; RAM expansion accesses, log scale; CPU: share of the time not stopped; HostFS operations). Amiga.load(), smoothed over a few frames.
 - Dec 24 2026 - Fixed: LoadRGB4 took its colour count from all of D0 instead of its low word, so SysInfo (D0 = 0x40008) made a 262,152-colour palette; SetRGB4 / SetRGB32 / LoadRGB32 now stay within 256 colours too. The window sorted that palette 25 times a second and held Python's lock for two thirds of the time: programs now get the whole CPU. SysInfo here: 121,221 Dhrystones / 127 MIPS (was 59,368 / 62). Screen change checks use zlib.crc32 over the plane memory in place instead of copying it.

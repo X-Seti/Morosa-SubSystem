@@ -1,4 +1,4 @@
-#this belongs in apps/hardware/amiga.py - Version: 34
+#this belongs in apps/hardware/amiga.py - Version: 35
 # X-Seti - November 17 2026 - Morosa - Morosa Amiga Hardware.
 
 """
@@ -56,6 +56,7 @@ Morosa Amiga hardware - CPU, memory map and the custom chips wired together as a
 # Amiga.run_frame
 
 import math
+import time
 
 from apps.hardware.akiko import AKIKO_BASE, Akiko
 from apps.hardware.agnus import Agnus
@@ -101,6 +102,8 @@ PROC_BASE = 0x08000000
 MOBO_BASE = 0x07000000    # A3000 and A4000 motherboard RAM (Ramsey)
 MOBO_PRESETS = ("A3000", "A4000", "A4000D", "A4000T")
 ROM_BASE = 0xF80000
+FAST_BUDGET = 0.012       # seconds of host time a frame may use when the CPU speed is Fastest (a PAL frame is 0.020)
+FAST_MAX_RATIO = 400
 
 
 class Amiga:
@@ -123,7 +126,9 @@ class Amiga:
         self.cpu.core.set_fpu(fpu)
         if addr24 and model >= 68020:
             self.cpu.core.set_amask(0xFFFFFF)
-        self.ratio = max(1, round(mhz / 7.09)) if mhz else 1 if model < 68020 else 2 if model == 68020 else 3
+        self.fastest = mhz < 0                       # "Fastest": the CPU gets whatever host time the frame leaves
+        self.ratio = max(1, round(mhz / 7.09)) if mhz > 0 else 1 if model < 68020 else 2 if model == 68020 else 3
+        self.base_ratio = self.ratio
         self.cpu.sync(lambda done: setattr(self.agnus, "hpos", min(done // self.ratio // 2, 226)))
         self.fast = SparseRAM(fast_kb * 1024)
         slow_kb = min(slow_kb, 1792)
@@ -604,7 +609,7 @@ class Amiga:
         self.cpu.core.set_trace(t)
         self.trace_at = 1 << 30
 
-    def run_frame(self, skip: bool = False) -> None:  #vers 7
+    def run_frame(self, skip: bool = False) -> None:  #vers 8
         """One frame; skip leaves the picture undrawn to save time."""
         if self.chip_more:
             self.extra_at -= 1
@@ -614,7 +619,19 @@ class Amiga:
         if self.trace_at <= 0:
             self._trace_init()
         self.agnus.skip = skip
+        if not self.fastest:
+            self.agnus.run_frame(self._run_cpu)
+            return
+        t0, b0, s0 = time.perf_counter(), self.cpu_busy, self.cpu_slices
         self.agnus.run_frame(self._run_cpu)
+        dt = time.perf_counter() - t0
+        busy = (self.cpu_busy - b0) / max(1, self.cpu_slices - s0)
+        if busy > 0.5:                               # the CPU is working: grow or shrink it towards the budget
+            want = self.ratio * min(1.25, max(0.5, FAST_BUDGET / max(dt, 1e-4)))
+            want = self.ratio + 1 if self.ratio < want < self.ratio + 1 else want   # whole steps: don't stall at small ratios
+            self.ratio = int(min(FAST_MAX_RATIO, max(self.base_ratio, want)))
+        elif self.ratio > self.base_ratio * 4:       # waiting: keep a fast start for the next burst, but not a slow frame
+            self.ratio = max(self.base_ratio * 4, int(self.ratio * 0.9))
 
     def display_box(self):  #vers 1
         """(x, y, w, h) of the active display window in framebuffer pixels."""

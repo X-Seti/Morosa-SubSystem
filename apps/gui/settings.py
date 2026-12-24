@@ -201,7 +201,7 @@ class KeyButton(QPushButton):
 class SettingsWindow(QMainWindow):
     """Profile list on the left, settings form on the right."""
 
-    SPEEDS = (0, 7, 14, 25, 50)
+    SPEEDS = (0, 7, 14, 25, 50, -1)
 
     def __init__(self):  #vers 9
         super().__init__()
@@ -225,7 +225,7 @@ class SettingsWindow(QMainWindow):
         self.fpu[3].setChecked(True)
         self.addr24 = QCheckBox("24-bit Addressing")
         self.speed = QComboBox()
-        self.speed.addItems(["Preset", "7 MHz", "14 MHz", "25 MHz", "50 MHz"])
+        self.speed.addItems(["Preset", "7 MHz", "14 MHz", "25 MHz", "50 MHz", "Fastest"])
         self.snd_out, self.snd_rate, self.snd_bits, self.snd_ch = QComboBox(), QComboBox(), QComboBox(), QComboBox()
         self.snd_out.addItems(["Qt default", "PipeWire"])
         self.snd_rate.addItems(["22050", "44100", "48000", "96000"])
