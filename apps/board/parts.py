@@ -1,4 +1,4 @@
-#this belongs in apps/board/parts.py - Version: 1
+#this belongs in apps/board/parts.py - Version: 2
 # X-Seti - December 24 2026 - Morosa - The board's other parts: logic chips, resistors, capacitors, diodes,
 # crystals, transistors, connectors, ferrites, resistor packs and the battery, drawn on their footprints.
 
@@ -18,7 +18,7 @@ import math
 import re
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QRadialGradient
+from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen, QRadialGradient
 
 from apps.board import packages
 
@@ -55,6 +55,103 @@ def bands(value: str):  #vers 1
     return [BAND[d1], BAND[d2], mult, GOLD]
 
 
+def smd_code(value: str) -> str:  #vers 1
+    """The three-digit code printed on a chip resistor: 472 for 4.7k, 101 for 100, 4R7 for 4.7."""
+    m = re.match(r"\s*([\d.]+)\s*([kKmMrR]?)", value)
+    if not m:
+        return ""
+    try:
+        ohms = float(m.group(1)) * {"k": 1e3, "K": 1e3, "m": 1e6, "M": 1e6}.get(m.group(2), 1)
+    except ValueError:
+        return ""
+    if ohms < 10:
+        return f"{ohms:.1f}".replace(".", "R").rstrip("0").rstrip("R") or "0"
+    exp = int(math.floor(math.log10(ohms))) - 1
+    return f"{round(ohms / 10 ** exp):02d}{exp}"
+
+
+def smd_body(fp) -> tuple:  #vers 1
+    """(x0, y0, x1, y1) in mm of a surface-mount chip's body: inside the inner ends of its pads."""
+    pads = fp["pads"]
+    xs, ys = [q["x"] for q in pads], [q["y"] for q in pads]
+    cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+    x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    def depth(q, horiz):                            # how far a pad reaches across the row it sits in
+        w, h = (q["w"], q["h"]) if int(round(q["rot"])) % 180 == 0 else (q["h"], q["w"])
+        return w if horiz else h
+    rows_x = len({round(q["x"], 1) for q in pads})
+    rows_y = len({round(q["y"], 1) for q in pads})
+    if rows_x == 2:                                  # pads in a left and a right column
+        d = max(depth(q, True) for q in pads)
+        return x0 + d * 0.55, y0 - 0.6, x1 - d * 0.55, y1 + 0.6
+    if rows_y == 2:                                  # pads in a top and a bottom row
+        d = max(depth(q, False) for q in pads)
+        return x0 - 0.6, y0 + d * 0.55, x1 + 0.6, y1 - d * 0.55
+    d = max(min(q["w"], q["h"]) for q in pads) * 1.6  # four sides
+    return x0 + d, y0 + d, x1 - d, y1 - d
+
+
+def smd_chip(p, fp, T, scale, name, ref, glow=0.0, selected=False):  #vers 1
+    """A surface-mount chip (SOIC, SOJ, TSOP, QFP, PLCC) drawn from its own pads."""
+    x0, y0, x1, y1 = smd_body(fp)
+    body = QRectF(T(x0, y0), T(x1, y1)).normalized()
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    for q in fp["pads"]:                             # legs: from the body edge out to each pad
+        c = T(q["x"], q["y"])
+        dl, dr, dt, db = abs(c.x() - body.left()), abs(c.x() - body.right()), abs(c.y() - body.top()), abs(c.y() - body.bottom())
+        side = min((dl, "l"), (dr, "r"), (dt, "t"), (db, "b"))[1]
+        start = {"l": QPointF(body.left(), c.y()), "r": QPointF(body.right(), c.y()),
+                 "t": QPointF(c.x(), body.top()), "b": QPointF(c.x(), body.bottom())}[side]
+        pen = QPen(QColor(178, 180, 184), max(1.0, min(q["w"], q["h"]) * 0.55 * scale))
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        p.setPen(pen)
+        p.drawLine(start, c)
+    if glow > 0.02:
+        pad = (1 + 2 * glow) * scale
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(255, 120, 40, int(40 + 150 * min(1.0, glow))))
+        p.drawRoundedRect(body.adjusted(-pad, -pad, pad, pad), pad, pad)
+    g = QLinearGradient(body.topLeft(), body.bottomRight())
+    g.setColorAt(0.0, QColor(58, 58, 62))
+    g.setColorAt(0.45, QColor(36, 36, 39))
+    g.setColorAt(1.0, QColor(26, 26, 28))
+    p.setBrush(g)
+    p.setPen(QPen(QColor(255, 230, 120) if selected else QColor(16, 16, 18), 2 if selected else 1))
+    p.drawRoundedRect(body, 0.4 * scale, 0.4 * scale)
+    pin1 = next((q for q in fp["pads"] if q["num"] == "1"), None)
+    if pin1:                                         # the pin-1 dimple, in the corner nearest pin 1
+        c1 = T(pin1["x"], pin1["y"])
+        ix = min(max(c1.x(), body.left() + 1.2 * scale), body.right() - 1.2 * scale)
+        iy = min(max(c1.y(), body.top() + 1.2 * scale), body.bottom() - 1.2 * scale)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(90, 90, 95))
+        p.drawEllipse(QPointF(ix, iy), 0.5 * scale, 0.5 * scale)
+    p.restore()
+    tall = body.height() > body.width() * 1.6
+    p.save()
+    if tall:                                         # long narrow chips print along their length
+        p.translate(body.center())
+        p.rotate(-90)
+        tb = QRectF(-body.height() / 2, -body.width() / 2, body.height(), body.width())
+    else:
+        tb = body
+    f = QFont("monospace")
+    f.setBold(True)
+    size = min(tb.height() * 0.38, 2.6 * scale)
+    f.setPixelSize(max(4, int(size)))
+    while size > 4 and QFontMetricsF(f).horizontalAdvance(name) > tb.width() * 0.86:
+        size *= 0.9
+        f.setPixelSize(max(4, int(size)))
+    packages.vector_text(p, tb.adjusted(0, -tb.height() * 0.12, 0, -tb.height() * 0.12) if tb.height() > 6 * scale else tb, name, f, QColor(205, 205, 200))
+    if tb.height() > 6 * scale:
+        f2 = QFont("monospace")
+        f2.setPixelSize(max(4, int(size * 0.7)))
+        packages.vector_text(p, tb.adjusted(0, tb.height() * 0.3, 0, 0), ref, f2, QColor(170, 170, 170))
+    p.restore()
+    return body
+
+
 def _ends(fp):
     """Centre, angle (degrees) and spacing of a two-ended part, from its first and last pads."""
     pads = sorted(fp["pads"], key=lambda q: q["num"])
@@ -65,10 +162,11 @@ def _ends(fp):
 
 def _text(p, rect, text, px, colour=QColor(210, 210, 205)):
     f = QFont("monospace")
-    f.setPixelSize(max(5, int(px)))
-    p.setFont(f)
-    p.setPen(colour)
-    p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+    f.setPixelSize(max(4, int(px)))
+    while px > 4 and QFontMetricsF(f).horizontalAdvance(text) > rect.width() * 0.9:   # shrink to fit
+        px *= 0.9
+        f.setPixelSize(max(4, int(px)))
+    packages.vector_text(p, rect, text, f, colour)  # outlines: sharp at any zoom
 
 
 def _uf(value: str) -> float:
@@ -88,6 +186,42 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     box = None
+    if n == 2 and all(q["kind"] == "smd" for q in pads) and k in ("R", "C", "D", "FB", "L", "F"):
+        cx, cy, ang, dist, pin1 = _ends(fp)         # surface-mount chip part: a body bridging its two pads
+        c = T(cx, cy)
+        p.translate(c)
+        p.rotate(ang)
+        pw = min(pads[0]["w"], pads[0]["h"])
+        bl = (dist + pw * 0.4) * scale
+        bw = max(pads[0]["w"], pads[0]["h"]) * 0.85 * scale
+        body = QRectF(-bl / 2, -bw / 2, bl, bw)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(SILVER)                              # tinned end caps on the pads
+        cap = pw * 0.45 * scale
+        p.drawRect(QRectF(-bl / 2, -bw / 2, cap, bw))
+        p.drawRect(QRectF(bl / 2 - cap, -bw / 2, cap, bw))
+        inner = body.adjusted(cap, 0, -cap, 0)
+        if k == "R":
+            p.setBrush(QColor(28, 28, 30))
+            p.drawRect(inner)
+            code = smd_code(v)
+            if code:
+                p.rotate(-ang if abs(ang) > 90 else 0)
+                _text(p, inner if abs(ang) <= 90 else QRectF(-inner.width() / 2, -inner.height() / 2, inner.width(), inner.height()),
+                      code, inner.height() * 0.6, QColor(235, 235, 235))
+        elif k == "C":
+            p.setBrush(QColor(176, 140, 92))
+            p.drawRect(inner)
+        elif k == "D":
+            p.setBrush(QColor(30, 30, 32))
+            p.drawRect(inner)
+            p.setBrush(SILVER)
+            p.drawRect(QRectF(inner.left(), -bw / 2, inner.width() * 0.18, bw))
+        else:
+            p.setBrush(QColor(60, 62, 66))
+            p.drawRect(inner)
+        p.restore()
+        return QRectF(T(min(xs), min(ys)), T(max(xs), max(ys))).adjusted(-3, -3, 3, 3)
     if n == 2 and k in ("R", "FB", "D", "C", "Y", "L", "F", "BT"):
         cx, cy, ang, dist, pin1 = _ends(fp)
         c = T(cx, cy)
@@ -261,6 +395,9 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
                 _text(p, r, v, min(r.height() * 0.45, 3.2 * scale), QColor(60, 60, 60) if dsub else QColor(200, 200, 200))
         p.restore()
         return r
+    if (k == "U" or n >= 6) and all(q["kind"] == "smd" for q in pads) and n >= 6:
+        p.restore()                                 # a surface-mount chip: body inside its pad rows, legs to the pads
+        return smd_chip(p, fp, T, scale, v.split(" ")[0][:12], fp["ref"], glow, selected)
     if k == "U" or n >= 6:                          # any other chip: a DIP (or PLCC) marked with its part number
         cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
         xs2, ys2 = sorted({round(x, 1) for x in xs}), sorted({round(y, 1) for y in ys})

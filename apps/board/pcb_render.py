@@ -1,4 +1,4 @@
-#this belongs in apps/board/pcb_render.py - Version: 1
+#this belongs in apps/board/pcb_render.py - Version: 2
 # X-Seti - December 24 2026 - Morosa - Paint a KiCad board as it looks: mask, copper, pours, pads, vias, silk, chips.
 
 """
@@ -54,6 +54,49 @@ def _package_for(fp) -> str:
     if n in (44, 52, 68, 84) and len(xs) > 4 and len(ys) > 4:
         return f"PLCC-{n}"
     return f"DIP-{n}"
+
+
+def _socket(p: QPainter, fp: dict, T, scale: float) -> None:  #vers 1
+    """A through-hole PLCC socket: a plastic frame over its pin rows, a contact slot at each pin."""
+    xs, ys = [q["x"] for q in fp["pads"]], [q["y"] for q in fp["pads"]]
+    outer = QRectF(T(min(xs) - 1.9, min(ys) - 1.9), T(max(xs) + 1.9, max(ys) + 1.9))
+    p.save()
+    p.setPen(QPen(QColor(12, 12, 14), 1))
+    p.setBrush(QColor(52, 50, 48))
+    p.drawRoundedRect(outer, 1.2 * scale, 1.2 * scale)
+    p.setPen(Qt.PenStyle.NoPen)
+    for q in fp["pads"]:                                # contacts: dark slots with a glint of tin
+        c = T(q["x"], q["y"])
+        p.setBrush(QColor(22, 22, 24))
+        p.drawRect(QRectF(c.x() - 0.55 * scale, c.y() - 0.55 * scale, 1.1 * scale, 1.1 * scale))
+        p.setBrush(QColor(180, 170, 130))
+        p.drawRect(QRectF(c.x() - 0.2 * scale, c.y() - 0.2 * scale, 0.4 * scale, 0.4 * scale))
+    corner = QRectF(outer.left(), outer.top(), 2.6 * scale, 2.6 * scale)  # the keyed corner
+    p.setBrush(QColor(70, 68, 64))
+    p.drawPolygon(QPolygonF([corner.topLeft(), corner.topRight(), corner.bottomLeft()]))
+    p.restore()
+
+
+def _legs(p: QPainter, fp: dict, body: QRectF, T, scale: float) -> None:  #vers 1
+    """Surface-mount legs: from the body's nearest edge out to the middle of each of its pads."""
+    p.save()
+    for q in fp["pads"]:
+        c = T(q["x"], q["y"])
+        x = min(max(c.x(), body.left()), body.right())
+        y = min(max(c.y(), body.top()), body.bottom())
+        dl, dr, dt, db = c.x() - body.left(), body.right() - c.x(), c.y() - body.top(), body.bottom() - c.y()
+        side = min((abs(dl), "l"), (abs(dr), "r"), (abs(dt), "t"), (abs(db), "b"))[1] if body.contains(c) else None
+        if side is None:
+            start = QPointF(x, y)
+        else:
+            start = {"l": QPointF(body.left(), c.y()), "r": QPointF(body.right(), c.y()),
+                     "t": QPointF(c.x(), body.top()), "b": QPointF(c.x(), body.bottom())}[side]
+        w = max(1.0, min(q["w"], q["h"]) * 0.6 * scale)
+        pen = QPen(QColor(178, 180, 184), w)
+        pen.setCapStyle(Qt.PenCapStyle.FlatCap)
+        p.setPen(pen)
+        p.drawLine(start, c)
+    p.restore()
 
 
 def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozenset(), glow=None,
@@ -179,6 +222,13 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
                 ang = math.degrees(math.atan2(pin1["y"] - cy, pin1["x"] - cx))
                 rot = (round((ang + 90) / 90) * 90) % 360
             c = T(cx, cy)
-            boxes[fp["ref"]] = packages.draw(p, pkg, c.x(), c.y(), scale, rot, info["name"], fp["ref"],
-                                             (glow or {}).get(fp["ref"], 0.0), fp["ref"] == sel, own_pads=False)
+            smd = all(pd["kind"] == "smd" for pd in fp["pads"])
+            if not smd and not pkg.startswith(("DIP", "PGA")):
+                _socket(p, fp, T, scale)                # a through-hole socket: the chip sits in its frame
+            if smd:                                     # surface mount: body inside its pads, every leg to its pad
+                boxes[fp["ref"]] = parts.smd_chip(p, fp, T, scale, info["name"], fp["ref"],
+                                                  (glow or {}).get(fp["ref"], 0.0), fp["ref"] == sel)
+            else:
+                boxes[fp["ref"]] = packages.draw(p, pkg, c.x(), c.y(), scale, rot, info["name"], fp["ref"],
+                                                 (glow or {}).get(fp["ref"], 0.0), fp["ref"] == sel, own_pads=False)
     return boxes

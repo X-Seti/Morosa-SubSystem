@@ -1,4 +1,4 @@
-#this belongs in apps/board/kicad.py - Version: 1
+#this belongs in apps/board/kicad.py - Version: 2
 # X-Seti - December 24 2026 - Morosa - Read a KiCad board (.kicad_pcb): every trace, via, pad, pour and part.
 
 """
@@ -140,7 +140,7 @@ def load(path: str) -> dict:  #vers 1
                 (x0, y0), (x1, y1) = _xy(_get(ln, "start")), _xy(_get(ln, "end"))
                 a, c = _rot(x0, y0, frot), _rot(x1, y1, frot)
                 silk.append(((fx + a[0], fy + a[1]), (fx + c[0], fy + c[1]), lay))
-        b["footprints"].append({"ref": ref, "value": val, "x": fx, "y": fy, "rot": frot, "side": side, "pads": pads, "silk": silk})
+        b["footprints"].append({"lib": f[1] if len(f) > 1 and isinstance(f[1], str) else "", "ref": ref, "value": val, "x": fx, "y": fy, "rot": frot, "side": side, "pads": pads, "silk": silk})
     xs = [p[0] for seg in b["outline"] for p in seg] or [t[0][0] for t in b["tracks"]]
     ys = [p[1] for seg in b["outline"] for p in seg] or [t[0][1] for t in b["tracks"]]
     b["box"] = (min(xs), min(ys), max(xs), max(ys)) if xs else (0, 0, 100, 100)

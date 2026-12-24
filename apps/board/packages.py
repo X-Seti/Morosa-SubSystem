@@ -1,4 +1,4 @@
-#this belongs in apps/board/packages.py - Version: 4
+#this belongs in apps/board/packages.py - Version: 6
 # X-Seti - December 24 2026 - Morosa - Chip packages drawn to scale, and chip icons drawn from them.
 
 """
@@ -14,11 +14,31 @@ icon() makes the chip's icon from the same drawing, so every chip's icon is its 
 import math
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QLinearGradient, QPainterPath, QPainter, QPen, QPixmap, QRadialGradient
 
 PLCC_BODY = {20: 9.0, 28: 11.5, 32: 11.5, 44: 16.6, 52: 19.1, 68: 24.2, 84: 29.3}   # mm square
 QFP_BODY = {100: (20.0, 14.0, 30, 20), 64: (14.0, 14.0, 16, 16), 52: (10.0, 10.0, 13, 13), 160: (28.0, 28.0, 40, 40)}
 PGA_GRID = {68: 11, 128: 13, 179: 18}                     # pins on a 2.54 mm grid, rings from the outside in  # long, short, pins per long / short side
+
+
+def vector_text(p: QPainter, rect: QRectF, text: str, font: QFont, colour: QColor) -> None:  #vers 1
+    """Text as outlines (a QPainterPath), centred in rect: sharp at any zoom, and kept as shapes in SVG."""
+    if not text:
+        return
+    path = QPainterPath()
+    fm = QFontMetricsF(font)
+    lines = text.split("\n")
+    h = fm.height()
+    top = rect.center().y() - h * len(lines) / 2 + fm.ascent()
+    for i, line in enumerate(lines):
+        w = fm.horizontalAdvance(line)
+        path.addText(QPointF(rect.center().x() - w / 2, top + i * h), font, line)
+    p.save()
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(colour)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.drawPath(path)
+    p.restore()
 
 
 def geometry(package: str):  #vers 1
@@ -82,7 +102,7 @@ def geometry(package: str):  #vers 1
 
 
 def draw(p: QPainter, package: str, cx: float, cy: float, scale: float, rot: int = 0,
-         name: str = "", part: str = "", glow: float = 0.0, selected: bool = False, own_pads: bool = True) -> QRectF:  #vers 2
+         name: str = "", part: str = "", glow: float = 0.0, selected: bool = False, own_pads: bool = True, leads: bool = True) -> QRectF:  #vers 3
     """Paint a package centred on (cx, cy) in pixels, scale pixels per mm, rot in 90s. Returns its box."""
     w, h, pins, lead = geometry(package)
     p.save()
@@ -97,10 +117,11 @@ def draw(p: QPainter, package: str, cx: float, cy: float, scale: float, rot: int
         p.drawRoundedRect(QRectF(-w / 2 * scale - pad, -h / 2 * scale - pad, w * scale + 2 * pad, h * scale + 2 * pad), pad, pad)
     pin_w = max(1.0, (0.5 if package.startswith(("DIP", "SOJ", "PLCC")) else 0.3) * scale)
     body = QRectF(-w / 2 * scale, -h / 2 * scale, w * scale, h * scale)
-    p.setBrush(Qt.BrushStyle.NoBrush)                   # silkscreen: the white outline printed on the board
-    p.setPen(QPen(QColor(235, 240, 230, 150), max(0.8, 0.18 * scale)))
-    m_ = (lead + 0.8) * scale
-    p.drawRect(body.adjusted(-m_, -m_, m_, m_) if not package.startswith("PGA") else body.adjusted(-0.8 * scale, -0.8 * scale, 0.8 * scale, 0.8 * scale))
+    if own_pads:                                        # silkscreen outline (a real board prints its own)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(QPen(QColor(235, 240, 230, 150), max(0.8, 0.18 * scale)))
+        m_ = (lead + 0.8) * scale
+        p.drawRect(body.adjusted(-m_, -m_, m_, m_) if not package.startswith("PGA") else body.adjusted(-0.8 * scale, -0.8 * scale, 0.8 * scale, 0.8 * scale))
     p.setPen(Qt.PenStyle.NoPen)
     if package.startswith("DIP") and own_pads:          # through-hole pads under the legs (a real board has its own)
         p.setBrush(QColor(200, 170, 90))
@@ -108,7 +129,7 @@ def draw(p: QPainter, package: str, cx: float, cy: float, scale: float, rot: int
         for x, y, side in pins:
             ox = (x - lead / 2) if side == "l" else (x + lead / 2)
             p.drawEllipse(QPointF(ox * scale, y * scale), r, r)
-    for x, y, side in pins:                             # leads: tinned silver with a lighter ridge
+    for x, y, side in pins if leads else ():           # leads: tinned silver (a real board draws them to its pads)
         if side == "p":
             continue
         if side in "lr":
@@ -181,12 +202,12 @@ def draw(p: QPainter, package: str, cx: float, cy: float, scale: float, rot: int
         if part and bh > 8 and bw >= 12:                # room for the reference too
             f2 = QFont("monospace")
             f2.setPixelSize(max(5, int(min(1.8 * scale, size * 0.75))))
-            p.drawText(box.adjusted(0, 0, 0, -bh * scale * 0.18), Qt.AlignmentFlag.AlignCenter, name)
+            vector_text(p, box.adjusted(0, 0, 0, -bh * scale * 0.18), name, f, QColor(205, 205, 200))
             p.setFont(f2)
             p.setPen(QColor(170, 170, 170))
-            p.drawText(box.adjusted(0, bh * scale * 0.3, 0, 0), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, part)
+            vector_text(p, box.adjusted(0, bh * scale * 0.3, 0, 0), part, f2, QColor(170, 170, 170))
         else:
-            p.drawText(box, Qt.AlignmentFlag.AlignCenter, name)
+            vector_text(p, box, name, f, QColor(205, 205, 200))
         p.restore()
     bw, bh = (h, w) if rot % 180 else (w, h)
     return QRectF(cx - bw / 2 * scale, cy - bh / 2 * scale, bw * scale, bh * scale)

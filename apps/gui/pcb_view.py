@@ -1,4 +1,4 @@
-#this belongs in apps/gui/pcb_view.py - Version: 2
+#this belongs in apps/gui/pcb_view.py - Version: 3
 # X-Seti - December 24 2026 - Morosa - The real board: a KiCad layout with every trace, pour and part, live.
 
 """
@@ -39,7 +39,6 @@ from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushBut
 from apps.board import kicad, packages, parts, pcb_render, signals
 from apps.board.chips import chip
 
-CACHE_MAX = 9.0                                     # px per mm the cached picture is drawn at, at most
 
 KINDS = {"R": "Resistor", "C": "Capacitor", "D": "Diode", "Q": "Transistor", "U": "Chip", "Y": "Crystal",
          "X": "Oscillator", "RP": "Resistor pack", "RPF": "Resistor pack", "FB": "Ferrite bead", "L": "Inductor",
@@ -55,6 +54,24 @@ ABOUT = {"R": "limits current or holds a signal at a level (a pull-up holds an i
          "Y": "a quartz crystal that sets a clock's frequency exactly.",
          "X": "the master clock: every chip's timing is divided down from it.",
          "U": "a chip.", "CN": "where cables, cards or ports plug in.", "BT": "keeps the clock running while the power is off."}
+
+
+def export_svg(board: dict, path: str, lit=frozenset(), layers=("B.Cu", "F.Cu"), scale: float = 10.0) -> str:  #vers 1
+    """Write the board as an SVG at scale units per mm (10: tenths of a mm)."""
+    from PyQt6.QtCore import QRect, QSize
+    from PyQt6.QtSvg import QSvgGenerator
+    x0, y0, x1, y1 = board["box"]
+    w, h = int((x1 - x0) * scale) + 2, int((y1 - y0) * scale) + 2
+    gen = QSvgGenerator()
+    gen.setFileName(path)
+    gen.setSize(QSize(w, h))
+    gen.setViewBox(QRect(0, 0, w, h))
+    gen.setTitle("Morosa board")
+    gen.setDescription("Drawn by Morosa from a KiCad board file")
+    p = QPainter(gen)
+    pcb_render.paint(p, board, scale, 0, 0, lit, None, layers, True, None)
+    p.end()
+    return path
 
 
 class PcbCanvas(QWidget):
@@ -90,22 +107,29 @@ class PcbCanvas(QWidget):
         self.ox, self.oy = (self.width() - (x1 - x0) * self.zoom) / 2, (self.height() - (y1 - y0) * self.zoom) / 2
         self._render()
 
-    def resizeEvent(self, e) -> None:  #vers 1
+    def resizeEvent(self, e) -> None:  #vers 2
         if self.cache is None:
             self.fit()
+        else:
+            self.redraw.start(160)
         super().resizeEvent(e)
 
-    def _render(self) -> None:  #vers 1
-        """Paint the whole board once into a picture; zooming and panning reuse it until it is redone."""
-        s = min(self.zoom, CACHE_MAX)
-        x0, y0, x1, y1 = self.b["box"]
-        img = QImage(int((x1 - x0) * s) + 2, int((y1 - y0) * s) + 2, QImage.Format.Format_RGB32)
+    def _render(self) -> None:  #vers 2
+        """Paint what is in view at the exact zoom (sharp at any size). While zooming or panning the last
+        picture is stretched and moved, and redrawn once the view settles."""
+        x0, y0, _, _ = self.b["box"]
+        dpr = self.devicePixelRatioF() or 1.0
+        img = QImage(max(1, int(self.width() * dpr)), max(1, int(self.height() * dpr)), QImage.Format.Format_RGB32)
+        img.setDevicePixelRatio(dpr)
         img.fill(QColor(30, 30, 32))
         p = QPainter(img)
-        boxes = pcb_render.paint(p, self.b, s, 0, 0, self.lit, None, tuple(self.layers), True, self.sel)
+        p.setClipRect(QRectF(0, 0, self.width(), self.height()))
+        boxes = pcb_render.paint(p, self.b, self.zoom, self.ox, self.oy, self.lit, None, tuple(self.layers), True, self.sel)
         p.end()
-        self.cache, self.cache_scale = img, s
-        self.boxes = {r: QRectF(b.x() / s + x0, b.y() / s + y0, b.width() / s, b.height() / s) for r, b in boxes.items()}
+        self.cache, self.cache_scale, self.cache_at = img, self.zoom, (self.ox, self.oy)
+        z = self.zoom
+        self.boxes.update({r: QRectF((b.x() - self.ox) / z + x0, (b.y() - self.oy) / z + y0, b.width() / z, b.height() / z)
+                           for r, b in boxes.items()})
         self.update()
 
     def to_mm(self, pos):  #vers 1
@@ -141,9 +165,10 @@ class PcbCanvas(QWidget):
         p.fillRect(self.rect(), QColor(30, 30, 32))
         if self.cache is None:
             return
-        x0, y0, x1, y1 = self.b["box"]
-        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.zoom < self.cache_scale)
-        p.drawImage(QRectF(self.ox, self.oy, (x1 - x0) * self.zoom, (y1 - y0) * self.zoom), self.cache)
+        f = self.zoom / self.cache_scale                # the last picture, moved and stretched to the view
+        cx, cy = self.cache_at
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        p.drawImage(QRectF(self.ox - cx * f, self.oy - cy * f, self.width() * f, self.height() * f), self.cache)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if self.live and self.levels:                   # live logic levels: red high, blue low
             x0, y0, _, _ = self.b["box"]
@@ -195,8 +220,7 @@ class PcbCanvas(QWidget):
         self.ox = e.position().x() - (mx - x0) * self.zoom
         self.oy = e.position().y() - (my - y0) * self.zoom
         self.update()
-        if self.zoom > self.cache_scale * 1.3 and self.cache_scale < CACHE_MAX or self.zoom < self.cache_scale * 0.6:
-            self.redraw.start(180)
+        self.redraw.start(160)
 
     def mousePressEvent(self, e) -> None:  #vers 1
         self.drag, self.moved = (e.position(), self.ox, self.oy), False
@@ -208,6 +232,7 @@ class PcbCanvas(QWidget):
                 self.moved = True
                 self.ox, self.oy = self.drag[1] + d.x(), self.drag[2] + d.y()
                 self.update()
+                self.redraw.start(160)
             return
         ref, num, net = self.pick(e.position())
         if ref:
@@ -254,6 +279,10 @@ class PcbWindow(QWidget):
         self.find.setPlaceholderText("Find: U200, D3, _AS ...")
         self.find.returnPressed.connect(self._find)
         tools.addWidget(self.find, 1)
+        svg = QPushButton("Export SVG")
+        svg.setToolTip("Save the whole board as a vector drawing")
+        svg.clicked.connect(self._export_svg)
+        tools.addWidget(svg)
         clear = QPushButton("Clear")
         clear.clicked.connect(lambda: (self.canvas.light(()), self._page_none()))
         tools.addWidget(clear)
@@ -298,6 +327,16 @@ class PcbWindow(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh)
         self.timer.start(100)
+
+    def _export_svg(self) -> None:  #vers 1
+        """The whole board as an SVG: copper, pours, pads, parts and markings as shapes."""
+        from PyQt6.QtCore import QSize
+        from PyQt6.QtSvg import QSvgGenerator
+        from PyQt6.QtWidgets import QFileDialog
+        name = self.windowTitle()[8:].replace(" ", "_").replace("/", "_") or "board"
+        path, _ = QFileDialog.getSaveFileName(self, "Export board as SVG", str(Path.home() / f"{name}.svg"), "SVG (*.svg)")
+        if path:
+            export_svg(self.b, path, self.canvas.lit, tuple(self.canvas.layers))
 
     def _layer(self, name: str, on: bool) -> None:  #vers 1
         (self.canvas.layers.add if on else self.canvas.layers.discard)(name)
