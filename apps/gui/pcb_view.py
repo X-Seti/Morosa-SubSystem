@@ -1,4 +1,4 @@
-#this belongs in apps/gui/pcb_view.py - Version: 4
+#this belongs in apps/gui/pcb_view.py - Version: 5
 # X-Seti - December 24 2026 - Morosa - The real board: a KiCad layout with every trace, pour and part, live.
 
 """
@@ -95,6 +95,7 @@ class PcbCanvas(QWidget):
         power = {n for n, name in board["nets"].items() if name.upper().lstrip("/") in ("GND", "+5V", "+12V", "-12V", "-5V", "VCC")}
         self.power = power
         self.live, self.levels = True, {}
+        self.colours = frozenset()                  # signal classes coloured in the overlay
         self.redraw = QTimer(self)
         self.redraw.setSingleShot(True)
         self.redraw.timeout.connect(self._render)
@@ -124,7 +125,8 @@ class PcbCanvas(QWidget):
         img.fill(QColor(30, 30, 32))
         p = QPainter(img)
         p.setClipRect(QRectF(0, 0, self.width(), self.height()))
-        boxes = pcb_render.paint(p, self.b, self.zoom, self.ox, self.oy, self.lit, None, tuple(self.layers), True, self.sel)
+        boxes = pcb_render.paint(p, self.b, self.zoom, self.ox, self.oy, self.lit, None, tuple(self.layers), True, self.sel,
+                                 self.colours)
         p.end()
         self.cache, self.cache_scale, self.cache_at = img, self.zoom, (self.ox, self.oy)
         z = self.zoom
@@ -306,6 +308,7 @@ class PcbWindow(QWidget):
         lay.addWidget(live)
         lay.addStretch(1)
         sl.addLayout(lay)
+        self._colour_panel(sl)
         self.icon = QLabel()
         self.head = QLabel()
         self.head.setWordWrap(True)
@@ -333,6 +336,37 @@ class PcbWindow(QWidget):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh)
         self.timer.start(100)
+
+    def _colour_panel(self, sl) -> None:  #vers 1
+        """Signal colours: an overlay on the real board, one switch per kind of signal."""
+        from PyQt6.QtWidgets import QGridLayout, QGroupBox
+        box = QGroupBox("Signal colours (overlay)")
+        box.setCheckable(True)
+        box.setChecked(False)
+        box.setToolTip("Colour every trace and pin by what it carries, over the board as it is")
+        grid = QGridLayout(box)
+        grid.setContentsMargins(6, 2, 6, 2)
+        grid.setHorizontalSpacing(10)
+        grid.setVerticalSpacing(0)
+        counts = {}
+        for n, c in pcb_render.net_classes(self.b).items():
+            counts[c[0]] = counts.get(c[0], 0) + 1
+        self.cls_boxes = {}
+        for i, (name, colour, _) in enumerate(pcb_render.SIGNAL_CLASSES):
+            cb = QCheckBox(f"{name} ({counts.get(name, 0)})")
+            cb.setChecked(True)
+            cb.setStyleSheet(f"QCheckBox::indicator:checked {{ background: {colour}; border: 1px solid #888; }}")
+            cb.toggled.connect(lambda on: self._colours())
+            grid.addWidget(cb, i // 2, i % 2)
+            self.cls_boxes[name] = cb
+        box.toggled.connect(lambda on: self._colours())
+        self.colour_box = box
+        sl.addWidget(box)
+
+    def _colours(self) -> None:  #vers 1
+        on = self.colour_box.isChecked()
+        self.canvas.colours = frozenset(n for n, cb in self.cls_boxes.items() if cb.isChecked()) if on else frozenset()
+        self.canvas._render()
 
     def _export_svg(self) -> None:  #vers 1
         """The whole board as an SVG: copper, pours, pads, parts and markings as shapes."""

@@ -1,4 +1,4 @@
-#this belongs in apps/board/pcb_render.py - Version: 3
+#this belongs in apps/board/pcb_render.py - Version: 4
 # X-Seti - December 24 2026 - Morosa - Paint a KiCad board as it looks: mask, copper, pours, pads, vias, silk, chips.
 
 """
@@ -36,6 +36,42 @@ CHIP_BY_VALUE = (("68000", "cpu_68000"), ("68EC020", "cpu_68ec020"), ("68030", "
                  ("BUSTER", "buster"), ("RAMSEY", "ramsey"), ("AKIKO", "akiko"), ("DMAC", "dmac"), ("8520", "cia_a"),
                  ("KICKSTART", "kickstart_rom"), ("27C400", "kickstart_rom"), ("27C220", "kickstart_rom"),
                  ("62402", "kickstart_rom"), ("23C2100", "kickstart_rom"), ("WD33C93", "wd33c93"))
+
+
+# What a signal carries, by its name: the colours of the Visual-Retro-Emulator pin palette.
+SIGNAL_CLASSES = (
+    ("Power", "#FF3232", r"^\+|^-(5|12)V|VCC|VDD|^[0-9.]+V(_|$)|^\+?5V|AUD_?PWR|\+AV|-AV|VBAT|^VB$"),
+    ("Ground", "#1E1E1E", r"GND|GROUND|VSS|^0V$"),
+    ("Reset and interrupts", "#FF6400", r"RST|RESET|_?INT[0-9_]|IPL|IRQ|HLT|HALT|BERR|BEER|_NMI"),
+    ("Function codes", "#FF00FF", r"^FC_?[0-2]$"),
+    ("Clocks", "#00C800", r"CLK|CCK|^_?7M|7MHZ|28M|14M|CDAC|^E$|ECLK|^C[1-4]$|^_?C[1-4]_|OSC|TBASE|XCLK|^CLOCK"),
+    ("Address", "#FF8C00", r"^_?E?A_?[0-9]+$|^RGA_?[0-9]+|^C?MA_?[0-9]+|^DRA_?[0-9]+|ADR_?[0-9]+|^ADDR"),
+    ("Data", "#0078FF", r"^_?E?D_?[0-9]+$|^DRD_?[0-9]+|^RD_?[0-9]+$|^P?PD_?[0-9]|DATA|^ID_?[0-9]+$|IDE_D_?[0-9]+"),
+    ("Control", "#A020F0", r"^_?AS$|UDS|LDS|R_?W|DTACK|^_?BG|^_?BR$|BGACK|VPA|VMA|^_?CS|_?OE$|_?WE$|RAS|CAS|^_?SEL|"
+                           r"ROMEN|_?RD$|_?WR$|CIA|OVR|OVL|_?DBR|_?REGEN|_?RAMEN|_?CDR|_?CDW"),
+    ("Video", "#FFFF00", r"RED|GREEN|BLUE|SYNC|VIDEO|COMP|^_?[RGB][0-9]$|VID|PIXEL|^_?ZD$|LACE"),
+    ("Audio", "#00FFFF", r"AUD|LEFT|RIGHT|FLT|RAW|^L_|^R_|SOUND"),
+    ("Serial", "#FFA500", r"TXD|RXD|_?RTS$|_?CTS$|_?DSR$|_?DTR$|^_?CD$|_?RI$|SERIAL"),
+)
+
+
+def signal_class(name: str):  #vers 1
+    """The class (name, colour) a net's name says it carries, or None."""
+    import re
+    nm = (name or "").rsplit("/", 1)[-1].upper()
+    if not nm or nm.startswith("NET-"):
+        return None
+    for cls in SIGNAL_CLASSES:
+        if re.search(cls[2], nm):
+            return cls[0], cls[1]
+    return None
+
+
+def net_classes(b: dict) -> dict:  #vers 1
+    """{net: (class, colour)} for a board, worked out once."""
+    if "_classes" not in b:
+        b["_classes"] = {n: c for n, c in ((n, signal_class(name)) for n, name in b["nets"].items()) if c}
+    return b["_classes"]
 
 
 def main_pads(fp: dict) -> dict:  #vers 1
@@ -139,7 +175,7 @@ def _legs(p: QPainter, fp: dict, body: QRectF, T, scale: float) -> None:  #vers 
 
 
 def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozenset(), glow=None,
-          show=("B.Cu", "F.Cu"), chips_on=True, sel=None) -> dict:  #vers 1
+          show=("B.Cu", "F.Cu"), chips_on=True, sel=None, colours=frozenset()) -> dict:  #vers 2
     """Paint the board with its top-left box corner at (ox, oy), scale pixels per mm. lit: net numbers to
     light. glow: {reference: 0..1}. Returns {reference: QRectF} of the chips drawn, for clicks."""
     x0, y0, x1, y1 = b["box"]
@@ -187,6 +223,25 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
             pen.setCapStyle(Qt.PenCapStyle.RoundCap)
             p.setPen(pen)
             p.drawLine(T(*t[0]), T(*t[1]))
+    classes = net_classes(b) if colours else {}
+    if classes:                                     # signal colours: over the copper, under the parts
+        for t in b["tracks"]:
+            c = classes.get(t[4])
+            if c and c[0] in colours and t[3] in show:
+                col = QColor(c[1])
+                col.setAlpha(150 if c[0] != "Ground" else 200)
+                pen = QPen(col, max(1.2, t[2] * scale))
+                pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                p.setPen(pen)
+                p.drawLine(T(*t[0]), T(*t[1]))
+        for lay, net, pts in b["zones"]:            # planes: a light tint, so the board still shows through
+            c = classes.get(net)
+            if c and c[0] in colours and lay in show and c[0] != "Ground":   # ground pours cover most of a board: left as they are
+                col = QColor(c[1])
+                col.setAlpha(45)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(col)
+                p.drawPolygon(QPolygonF([T(*q) for q in pts]))
     p.setPen(Qt.PenStyle.NoPen)
     for fp in b["footprints"]:                       # pads: bare metal
         for pd in fp["pads"]:
@@ -211,6 +266,18 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
                 p.setBrush(QColor(20, 20, 20))
                 p.drawEllipse(QPointF(0, 0), pd["drill"] * scale / 2, pd["drill"] * scale / 2)
             p.restore()
+    if classes:                                     # pins: a coloured ring round each pad of a coloured signal
+        for fp in b["footprints"]:
+            for pd in fp["pads"]:
+                c = classes.get(pd["net"])
+                if not c or c[0] not in colours:
+                    continue
+                col = QColor(c[1])
+                p.setPen(QPen(col if c[0] != "Ground" else QColor(10, 10, 10), max(1.2, 0.35 * scale)))
+                p.setBrush(Qt.BrushStyle.NoBrush)
+                r = max(pd["w"], pd["h"]) * scale * 0.62
+                p.drawEllipse(T(pd["x"], pd["y"]), r, r)
+        p.setPen(Qt.PenStyle.NoPen)
     for (at, size, drill, net) in b["vias"]:
         c = T(*at)
         p.setBrush(LIT if net in lit else PAD.darker(115))

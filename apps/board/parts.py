@@ -170,10 +170,12 @@ def _text(p, rect, text, px, colour=QColor(210, 210, 205)):
 
 
 def _uf(value: str) -> float:
-    m = re.match(r"\s*([\d.]+)\s*([pnuµ]?)F", value)
+    """Microfarads from '100uF', '100u', '4u7', '10n', '150p', '0.1uF 50V' (0 when it isn't a capacitance)."""
+    m = re.match(r"\s*([\d.]+)\s*([pnuµ])([\d]*)", value) or re.match(r"\s*([\d.]+)\s*()()F", value)
     if not m:
         return 0.0
-    return float(m.group(1)) * {"p": 1e-6, "n": 1e-3, "u": 1.0, "µ": 1.0}.get(m.group(2), 1.0)
+    num = float(m.group(1) + ("." + m.group(3) if m.group(3) else ""))
+    return num * {"p": 1e-6, "n": 1e-3, "u": 1.0, "µ": 1.0}.get(m.group(2), 1.0)
 
 
 def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, selected: bool = False):  #vers 1
@@ -271,7 +273,8 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
             p.drawRoundedRect(box, bw / 4, bw / 4)
         elif k == "C":
             uf = _uf(v)
-            if (uf >= 1.0 or "V" in v) and dist > 7.0:   # axial electrolytic, lying along its leads
+            polar = uf >= 1.0 or "V" in v or "CP_" in fp.get("lib", "")
+            if polar and dist > 7.0 and "Radial" not in fp.get("lib", ""):   # axial electrolytic, along its leads
                 bl, bw = L * 0.7, max(4.0, min(dist * 0.45, 8.0) * scale)
                 p.setPen(QPen(SILVER, max(0.8, 0.5 * scale)))
                 p.drawLine(QPointF(-L / 2, 0), QPointF(L / 2, 0))
@@ -285,8 +288,9 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
                 p.drawRoundedRect(box, bw / 4, bw / 4)
                 p.setBrush(QColor(200, 200, 215, 200))
                 p.drawRect(QRectF(-bl / 2 + bl * 0.08, -bw / 2, bl * 0.1, bw))
-            elif uf >= 1.0 or "V" in v:             # radial electrolytic can, seen from above: sleeve, vent, minus stripe
-                r = min(max(dist * 1.0, 2.5), 6.5) * scale
+            elif polar:                             # radial electrolytic can, seen from above: sleeve, vent, minus stripe
+                dia = re.search(r"_D([\d.]+)mm", fp.get("lib", ""))   # the footprint says how big the can is
+                r = (float(dia.group(1)) / 2 if dia else min(max(dist * 1.0, 2.5), 6.5)) * scale
                 g = QRadialGradient(QPointF(-r * 0.3, -r * 0.3), r * 1.4)
                 g.setColorAt(0, QColor(60, 90, 170))
                 g.setColorAt(1, QColor(20, 35, 90))
