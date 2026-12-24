@@ -1,4 +1,4 @@
-#this belongs in apps/core/graphics.py - Version: 5
+#this belongs in apps/core/graphics.py - Version: 7
 # X-Seti - November 17 2026 - Morosa - Morosa graphics.library.
 
 """
@@ -70,6 +70,8 @@ JAM1, JAM2, COMPLEMENT, INVERSVID = 0, 1, 2, 4
 BMF_CLEAR = 2
 RP_SIZE = 100
 
+
+import zlib
 
 from apps.core.graphics_ops import GraphicsOps
 
@@ -554,13 +556,13 @@ class Graphics(GraphicsOps):
     def _pal(self, vp: int) -> dict:  #vers 1
         return self.palettes.setdefault(vp, {})
 
-    def f_SetRGB4(self):  #vers 1
+    def f_SetRGB4(self):  #vers 2
         cpu = self.cpu
-        self._pal(cpu.a[0])[cpu.d[0]] = (cpu.d[1] & 15) * 17, (cpu.d[2] & 15) * 17, (cpu.d[3] & 15) * 17
+        self._pal(cpu.a[0])[cpu.d[0] & 0xFF] = (cpu.d[1] & 15) * 17, (cpu.d[2] & 15) * 17, (cpu.d[3] & 15) * 17
 
-    def f_LoadRGB4(self):  #vers 1
+    def f_LoadRGB4(self):  #vers 2
         cpu = self.cpu
-        for i in range(cpu.d[0]):
+        for i in range(min(cpu.d[0] & 0xFFFF, 256)):    # the count is a word: D0's upper half isn't part of it
             v = self.bus.r16(cpu.a[1] + 2 * i)
             self._pal(cpu.a[0])[i] = (v >> 8 & 15) * 17, (v >> 4 & 15) * 17, (v & 15) * 17
 
@@ -569,11 +571,11 @@ class Graphics(GraphicsOps):
         r, g, bl = self.palette_rgb(cpu.a[0]).get(cpu.d[0], (0, 0, 0))
         cpu.d[0] = (r // 17) << 8 | (g // 17) << 4 | bl // 17
 
-    def f_SetRGB32(self):  #vers 1
+    def f_SetRGB32(self):  #vers 2
         cpu = self.cpu
-        self._pal(cpu.a[0])[cpu.d[0]] = cpu.d[1] >> 24, cpu.d[2] >> 24, cpu.d[3] >> 24
+        self._pal(cpu.a[0])[cpu.d[0] & 0xFF] = cpu.d[1] >> 24, cpu.d[2] >> 24, cpu.d[3] >> 24
 
-    def f_LoadRGB32(self):  #vers 1
+    def f_LoadRGB32(self):  #vers 2
         cpu, b = self.cpu, self.bus
         t = cpu.a[1]
         while True:
@@ -582,7 +584,8 @@ class Graphics(GraphicsOps):
                 break
             n, first = hd >> 16, hd & 0xFFFF
             for i in range(n):
-                self._pal(cpu.a[0])[first + i] = tuple(b.r32(t + 4 + 12 * i + 4 * c) >> 24 for c in range(3))
+                if first + i < 256:                       # AGA has 256 colours
+                    self._pal(cpu.a[0])[first + i] = tuple(b.r32(t + 4 + 12 * i + 4 * c) >> 24 for c in range(3))
             t += 4 + 12 * n
 
     def palette_rgb(self, vp: int) -> dict:  #vers 2
@@ -612,10 +615,15 @@ class Graphics(GraphicsOps):
                     out += lut[pen]
         return bpr * 8, rows, bytes(out)
 
-    def stamp(self, bm: int) -> int:  #vers 1
-        """Cheap change marker over all planes."""
+    def stamp(self, bm: int) -> int:  #vers 2
+        """Cheap change marker over all planes: a CRC of the plane memory, read in place (no copies)."""
         bpr, rows, depth, planes = self._bm(bm)
-        return hash(tuple(bytes(self.bus.ram[pl:pl + bpr * rows]) for pl in planes if pl))
+        view = memoryview(self.bus.ram)
+        c = 0
+        for pl in planes:
+            if pl:
+                c = zlib.crc32(view[pl:pl + bpr * rows], c)
+        return c
 
     def snapshot(self, bm: int, vp: int = 0):  #vers 1
         """(width, height, rows of RGB tuples) for a bitmap with the viewport palette."""

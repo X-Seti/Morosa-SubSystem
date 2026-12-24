@@ -107,6 +107,11 @@ Rule: any program that opens its own screen, or a game, comes up in a resizable 
 - Extended ADF: no writes; Turrican II title shows thin raster glitches.
 
 ## Next: CPU speed (Dec 23 measurements, SysInfo 4.4 on Keith's Ryzen laptop)
+- Dec 24: SysInfo's palette bug (262,152 colours) was costing two thirds of the CPU: fixed, Morosa doubled.
+  m68k Rust core added (--cpu-core m68k): same Dhrystones as Musashi, tight loops 88x, FPU 1/3 speed.
+  Next: compare on Keith's laptop; the full machine on m68k (needs cycle counts: run_for_cycles, or
+  instruction counts with chip timing); the m68k JIT and procedure calls (Dhrystone not compiled);
+  Musashi letting go of Python's lock while it runs (helps when the window is busy).
 - Amiberry (68040, no JIT) 131,176 Dhrystones / 136.9 MIPS; FS-UAE (A4000 68030) 75,841 / 79.2;
   Morosa (68020+68882, Musashi C core) 28,390 / 29.6. Morosa is 2.7x behind FS-UAE, 4.6x behind Amiberry.
   WinUAE for Linux (68060, JIT on): 2,548,498 / 2,660 MIPS - the JIT ceiling, ~90x Morosa, ~19x Amiberry's interpreter.

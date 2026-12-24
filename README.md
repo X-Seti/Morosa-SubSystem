@@ -32,3 +32,6 @@ Amiga submenu for programs and disks (no sudo needed);
 `morosa-run --uninstall` removes it. `morosa-run --binfmt` shows how to run them straight from a terminal.
 
 Tests: `python3 -m unittest discover -s tests` (set `MOROSA_SLOW_TESTS=1` to also run SysInfo from SysInfo.adf).
+
+For the faster m68k CPU core (with a JIT), also install Rust and run `python3 build_m68k.py`; then
+`morosa-run --cpu-core m68k PROGRAM` uses it. Musashi stays the default.

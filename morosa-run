@@ -19,6 +19,8 @@ a tool like SysInfo) gets one resizable window, with F11 or Alt+Enter for full s
                                         games vault (the --vault folders are remembered for next time)
   morosa-run --disc-settings GAME.iso   machine (CD32 / CDTV), profile and Fast RAM for this game
   morosa-run --folder-settings FOLDER   the same for every disc in a folder (kept in FOLDER/.morosa.json)
+  morosa-run --cpu-core m68k PROGRAM    run 68k code on the m68k Rust core with its JIT (several times
+                                        faster; musashi, the default, is the compatible one)
   morosa-run --cd32 | --cdtv GAME.iso   boot the disc on that machine whatever its name says
   morosa-run GAME.7z / .zip / .rar      unpack once (to ~/.cache/morosa/discs) and boot the disc or disks in it
   morosa-run --profile NAME DISK.adf    boot it on that machine profile; --choose-profile asks
@@ -113,6 +115,9 @@ def parse(argv: list) -> dict:  #vers 5
             opts["action"] = a[2:]
         elif a in ("--install", "--uninstall", "--binfmt"):
             opts["action"] = a[2:]
+        elif a == "--cpu-core" and i + 1 < len(argv):
+            i += 1
+            os.environ["MOROSA_CORE"] = argv[i].lower()      # musashi (default) or m68k (the JIT core)
         elif a == "--cpu" and i + 1 < len(argv):
             i += 1
             opts["cpu"] = int(argv[i])

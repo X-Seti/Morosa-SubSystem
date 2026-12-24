@@ -1,0 +1,20 @@
+# this belongs in apps/core/m68k_rs/Cargo.toml - Version: 1
+# X-Seti - December 24 2026 - Morosa - the m68k (Rust, MIT) CPU core with its trace JIT, as a Python extension.
+[package]
+name = "m68k_ext"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "m68k_ext"
+crate-type = ["cdylib"]
+
+[dependencies]
+m68k = { version = "0.19", features = ["jit"] }
+pyo3 = { version = "0.30.1", features = ["extension-module", "abi3-py311"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

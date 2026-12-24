@@ -1,4 +1,4 @@
-#this belongs in apps/core/cpu_native.py - Version: 3
+#this belongs in apps/core/cpu_native.py - Version: 4
 # X-Seti - December 23 2026 - Morosa - OS layer CPU on the Musashi C core.
 
 """
@@ -28,6 +28,9 @@ through the bus hooks.
 # StackBanks
 # HookTable
 # available
+# core_module
+
+import os
 
 from apps.methods.bus import BusError
 
@@ -35,17 +38,33 @@ try:
     from apps.core import musashi_ext
 except ImportError:                                        # not built: python3 build_musashi.py build_ext --inplace
     musashi_ext = None
+try:
+    from apps.core import m68k_ext                         # the m68k Rust core with its JIT: python3 build_m68k.py
+except ImportError:
+    m68k_ext = None
+
+# Which C core runs 68k code: "musashi" (the compatible default) or "m68k" (the Rust core, its JIT is
+# several times faster). MOROSA_CORE or morosa-run --cpu-core chooses; profiles say "cpu_core".
+CORES = ("musashi", "m68k")
+
+
+def core_module(name: str = ""):  #vers 1
+    """The extension module for a core name ('' = MOROSA_CORE, else musashi); None if it isn't built."""
+    name = (name or os.environ.get("MOROSA_CORE", "") or "musashi").lower()
+    return m68k_ext if name == "m68k" else musashi_ext
 
 ILLEGAL = 0x4AFC
 SIZES = (0xFF, 0xFFFF, 0xFFFFFFFF)
 # Musashi register numbers (m68k.h, m68k_register_t)
 R_D0, R_A0, R_PC, R_SR, R_SP, R_USP, R_ISP, R_MSP = 0, 8, 16, 17, 18, 19, 20, 21
 SLICE = 20000                                              # cycles a step() runs before Python looks again
+SLICE_M68K = 400000                                        # the m68k core: longer, its compiled loops pay off over them
 
 
-def available() -> bool:  #vers 1
-    """True when the C core is built and has the ILLEGAL callback (glue.c version 7 or later)."""
-    return musashi_ext is not None and hasattr(musashi_ext.Core, "set_illg")
+def available(name: str = "") -> bool:  #vers 2
+    """True when the chosen core is built (Musashi: with the ILLEGAL callback, glue.c version 7 or later)."""
+    mod = core_module(name)
+    return mod is not None and hasattr(mod.Core, "set_illg")
 
 
 class Regs:
@@ -109,12 +128,17 @@ class HookTable(dict):
 class NativeCPU:
     """OS layer CPU on Musashi; see the module notes."""
 
-    def __init__(self, bus, model: int = 68020, window: tuple = None, fpu: bool = True):  #vers 1
+    def __init__(self, bus, model: int = 68020, window: tuple = None, fpu: bool = True, core: str = ""):  #vers 2
         self.bus, self.model = bus, model
+        mod = core_module(core)
+        if mod is None:
+            mod = musashi_ext                              # the m68k core isn't built: Musashi
+        self.core_name = "m68k" if mod is m68k_ext and mod is not None else "musashi"
+        self.slice = SLICE_M68K if self.core_name == "m68k" else SLICE
         self.m10, self.m20, self.m40 = model >= 68010, model >= 68020, model >= 68040
         view = memoryview(bus.ram)
         lo, hi = window or (len(bus.ram), len(bus.ram))
-        self.core = musashi_ext.Core(model, view[:lo], self._read, self._write)
+        self.core = mod.Core(model, view[:lo], self._read, self._write)
         if hi < len(bus.ram):
             self.core.add_ram(hi, view[hi:])               # RAM above the chipset window
         self.fpu = bool(fpu and self.m20)
@@ -254,8 +278,8 @@ class NativeCPU:
         self.core.reset(pc, sp)
         self._stopped = False
 
-    def step(self) -> int:  #vers 2
+    def step(self) -> int:  #vers 3
         """Run a slice of instructions (it ends early at a stop address or when a hook stops the CPU);
         returns the 68000 cycles it ran."""
         self.steps += 1
-        return self.core.execute(SLICE)
+        return self.core.execute(self.slice)
