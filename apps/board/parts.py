@@ -1,4 +1,4 @@
-#this belongs in apps/board/parts.py - Version: 3
+#this belongs in apps/board/parts.py - Version: 4
 # X-Seti - December 24 2026 - Morosa - The board's other parts: logic chips, resistors, capacitors, diodes,
 # crystals, transistors, connectors, ferrites, resistor packs and the battery, drawn on their footprints.
 
@@ -32,6 +32,41 @@ def kind_of(ref: str) -> str:  #vers 1
     """The reference's letters: 'R', 'C', 'RP', 'U' ..."""
     m = re.match(r"[A-Za-z]+", ref)
     return m.group(0).upper() if m else ""
+
+
+def part_kind(fp: dict) -> str:  #vers 1
+    """What a part is, from its reference letters, value and footprint, knowing Commodore's names:
+    EC an EMI capacitor, ER an EMI resistor, E an EMI filter capacitor, RA..RH resistors, TC / VC trimmer
+    capacitors, VR a trimmer pot; and values like CAPC1206 / RESC1206 / FBC1206 when the letters don't say."""
+    k, v, lib, n = kind_of(fp["ref"]), fp["value"].upper(), fp.get("lib", ""), len(fp["pads"])
+    if v.startswith(("MTHOLE", "MOUNTING")) or (n == 1 and k == "D"):
+        return "H"                                  # a mounting hole, whatever it is called
+    if v.startswith("DIO-") or v.startswith("DIODE"):
+        return "D"
+    if k == "E" and n == 2:                         # Commodore's E: an EMI part, a ferrite, a resistor or a capacitor
+        if v in ("FB", "FERRITE") or v.startswith("FB"):
+            return "FB"
+        if re.fullmatch(r"[\d.]+\s*[KMR]?\d*(\s*OHM)?", v):
+            return "R"
+    if len(k) == 2 and k[0] == "C" and n == 2 and k not in ("CN", "CR"):
+        return "C"                                  # CA, CB, ...: capacitors in groups
+    if len(k) == 2 and k[0] == "R" and n == 2 and k not in ("RP", "RN", "RV"):
+        return "R"                                  # RA, RB, RX, RI, ...: resistors in groups
+    if v.startswith("CAPC") or "C_AXIAL" in lib.upper() or "C_DISC" in lib.upper():
+        return "C"
+    if v.startswith("RESC"):
+        return "R"
+    if v.startswith(("FBC", "FERR")):
+        return "FB"
+    if k in ("EC", "CE") or (k == "E" and (lib.startswith("Capacitor") or "C_" in lib or re.match(r"\s*[\d.]+\s*[PNUµ]", v))):
+        return "C"
+    if k == "ER" or (len(k) == 2 and k[0] == "R" and k[1] in "ABCDEFGH" and n == 2):
+        return "R"
+    if k in ("TC", "VC", "CV"):
+        return "VC"
+    if k in ("VR", "RV", "POT"):
+        return "VR"
+    return k
 
 
 def bands(value: str):  #vers 1
@@ -180,18 +215,25 @@ def _uf(value: str) -> float:
 
 def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, selected: bool = False):  #vers 1
     """Draw one footprint as its part. T(x, y) gives pixels. Returns its box (QRectF) or None."""
-    k, v, pads = kind_of(fp["ref"]), fp["value"], fp["pads"]
+    k, v, pads = part_kind(fp), fp["value"], fp["pads"]
     if any(w in v.upper() for w in ("SIMM", "SOCKET", "SLOT", "HEADER")):
         k = "CN"                                    # sockets and slots are connectors, whatever their reference
     if v.startswith("PACKAGE_") or not v:           # a board that lost its part names: show the reference
         v = fp["ref"]
-    if not pads or k in ("H", "MH", "TP", "FID"):
+    if not pads or k in ("H", "MH", "TP", "FID", "MT"):
         return None
     n = len(pads)
     xs, ys = [q["x"] for q in pads], [q["y"] for q in pads]
     p.save()
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     box = None
+    if n == 3 and all(q["kind"] == "smd" for q in pads) and k in ("D", "Q", "U", "VR", "T"):
+        p.restore()                                 # SOT-23: a small black body, three legs to its pads
+        return smd_chip(p, fp, T, scale, v.split(" ")[0][:8] if k != "D" else "", fp["ref"], glow, selected)
+    if k == "D" and n == 3 and not all(q["kind"] == "smd" for q in pads):
+        fp = dict(fp, pads=sorted(pads, key=lambda q: q["num"])[:2])   # a diode footprint with a spare hole
+        pads, n = fp["pads"], 2
+        xs, ys = [q["x"] for q in pads], [q["y"] for q in pads]
     if n == 2 and all(q["kind"] == "smd" for q in pads) and k in ("R", "C", "D", "FB", "L", "F"):
         cx, cy, ang, dist, pin1 = _ends(fp)         # surface-mount chip part: a body bridging its two pads
         c = T(cx, cy)
@@ -340,6 +382,37 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
             p.drawRect(box)
         p.restore()
         return QRectF(T(min(xs), min(ys)), T(max(xs), max(ys))).adjusted(-3, -3, 3, 3)
+    if k in ("VC", "VR"):                           # trimmer: a small round body with an adjusting slot
+        cx, cy = sum(xs) / n, sum(ys) / n
+        c = T(cx, cy)
+        r = max(2.6, min(4.0, max(max(xs) - min(xs), max(ys) - min(ys)) * 0.55)) * scale
+        p.setPen(QPen(QColor(20, 20, 20), 1))
+        p.setBrush(QColor(40, 80, 170) if k == "VR" else QColor(236, 236, 228))
+        if k == "VR":
+            p.drawRoundedRect(QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r), r * 0.15, r * 0.15)
+        p.setBrush(QColor(200, 160, 60) if k == "VR" else QColor(214, 70, 50))
+        p.drawEllipse(c, r * 0.62, r * 0.62)
+        p.setPen(QPen(QColor(30, 30, 30), max(1.0, r * 0.14)))
+        p.drawLine(QPointF(c.x() - r * 0.45, c.y()), QPointF(c.x() + r * 0.45, c.y()))
+        p.restore()
+        return QRectF(c.x() - r, c.y() - r, 2 * r, 2 * r)
+    if (k == "Y" and n == 3) or (k == "BT" and n in (3, 4)):   # watch crystal on three pins, a battery on 3 or 4
+        cx, cy = sum(xs) / n, sum(ys) / n
+        c = T(cx, cy)
+        span = max(max(xs) - min(xs), max(ys) - min(ys))
+        horiz = max(xs) - min(xs) >= max(ys) - min(ys)
+        L, W = (span + 2.5) * scale, (2.2 if k == "Y" else 6.0) * scale
+        r = QRectF(c.x() - L / 2, c.y() - W / 2, L, W) if horiz else QRectF(c.x() - W / 2, c.y() - L / 2, W, L)
+        g = QLinearGradient(r.topLeft(), r.bottomLeft() if horiz else r.topRight())
+        g.setColorAt(0, QColor(230, 230, 235) if k == "Y" else QColor(70, 110, 200))
+        g.setColorAt(1, QColor(150, 150, 158) if k == "Y" else QColor(25, 50, 120))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(g)
+        p.drawRoundedRect(r, min(L, W) / 2, min(L, W) / 2)
+        if k == "BT":
+            _text(p, r, "Varta 3.6V", min(L, W) * 0.35, QColor(235, 235, 235))
+        p.restore()
+        return r
     if k == "Q" or (k == "U" and n == 3):           # TO-92: a black D seen from above
         cx, cy = sum(xs) / n, sum(ys) / n
         c = T(cx, cy)

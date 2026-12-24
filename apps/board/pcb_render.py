@@ -1,4 +1,4 @@
-#this belongs in apps/board/pcb_render.py - Version: 4
+#this belongs in apps/board/pcb_render.py - Version: 5
 # X-Seti - December 24 2026 - Morosa - Paint a KiCad board as it looks: mask, copper, pours, pads, vias, silk, chips.
 
 """
@@ -175,11 +175,16 @@ def _legs(p: QPainter, fp: dict, body: QRectF, T, scale: float) -> None:  #vers 
 
 
 def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozenset(), glow=None,
-          show=("B.Cu", "F.Cu"), chips_on=True, sel=None, colours=frozenset()) -> dict:  #vers 2
+          show=("B.Cu", "F.Cu"), chips_on=True, sel=None, colours=frozenset(), bottom=False) -> dict:  #vers 3
     """Paint the board with its top-left box corner at (ox, oy), scale pixels per mm. lit: net numbers to
     light. glow: {reference: 0..1}. Returns {reference: QRectF} of the chips drawn, for clicks."""
     x0, y0, x1, y1 = b["box"]
-    T = lambda x, y: QPointF(ox + (x - x0) * scale, oy + (y - y0) * scale)
+    if bottom:                                      # the board turned over: left and right swap, the back faces you
+        T = lambda x, y: QPointF(ox + (x1 - x) * scale, oy + (y - y0) * scale)
+    else:
+        T = lambda x, y: QPointF(ox + (x - x0) * scale, oy + (y - y0) * scale)
+    side = "B.Cu" if bottom else "F.Cu"
+    near = "B." if bottom else "F."
     p.setRenderHint(QPainter.RenderHint.Antialiasing)
     outline = QPainterPath()
     if b["outline"]:
@@ -190,7 +195,7 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
     p.setBrush(MASK)
     edge = outline_path(b, T)
     p.drawPath(edge)                                # the board, cut to its own edge
-    for layer in ("B.Cu", "In2.Cu", "In1.Cu", "F.Cu"):   # pours first, then traces, the far layers first
+    for layer in (("F.Cu", "In1.Cu", "In2.Cu", "B.Cu") if bottom else ("B.Cu", "In2.Cu", "In1.Cu", "F.Cu")):   # far layers first
         if layer not in show:
             continue
         col = COPPER_UNDER[layer]
@@ -202,7 +207,7 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
             if lay != layer:
                 continue
             c = LIT if net in lit else col
-            p.setBrush(QColor(c.red(), c.green(), c.blue(), 70 if inner else 40 if layer == "B.Cu" else 255))
+            p.setBrush(QColor(c.red(), c.green(), c.blue(), 70 if inner else 255 if layer == side else 40))
             p.drawPolygon(QPolygonF([T(*q) for q in pts]))
         for (a, c), net, w in ((t[0:2], t[4], t[2]) for t in b["tracks"] if t[3] == layer and t[4] not in lit):
             pen = QPen(col.lighter(112), max(0.6, w * scale))
@@ -247,8 +252,8 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
         for pd in fp["pads"]:
             if pd["kind"] == "np_thru_hole":
                 continue
-            if pd["kind"] == "smd" and not any(l.startswith(("F.", "*.")) for l in pd["layers"]) and "F.Cu" in show:
-                pass
+            if pd["kind"] == "smd" and not any(l.startswith((near, "*.")) for l in pd["layers"]):
+                continue                            # a surface-mount pad on the other side: not seen from here
             c = T(pd["x"], pd["y"])
             w, h = pd["w"] * scale, pd["h"] * scale
             p.setBrush(LIT if pd["net"] in lit else PAD)
@@ -286,17 +291,17 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
         p.drawEllipse(c, drill * scale / 2, drill * scale / 2)
     p.setPen(QPen(SILK, max(0.6, 0.15 * scale)))
     for fp in b["footprints"]:
-        if fp["side"] != "F.Cu":
+        if fp["side"] != side:
             continue
         for a, c, lay in fp["silk"]:
-            if lay == "F.SilkS":
+            if lay == near + "SilkS":
                 p.drawLine(T(*a), T(*c))
     p.setPen(QPen(QColor(10, 40, 20), 2))
     p.setBrush(Qt.BrushStyle.NoBrush)
     p.drawPath(outline)
     boxes = {}
     for fp in b["footprints"]:                       # every other part: logic, resistors, capacitors ...
-        if fp["side"] != "F.Cu" or (chips_on and chip_for(fp["value"])):
+        if fp["side"] != side or (chips_on and chip_for(fp["value"])):
             continue
         fp = main_pads(fp)
         r = parts.paint_part(p, fp, T, scale, (glow or {}).get(fp["ref"], 0.0), fp["ref"] == sel)
@@ -305,7 +310,7 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
     if chips_on:                                    # the chips Morosa knows, in their packages
         for fp in b["footprints"]:
             cid = chip_for(fp["value"])
-            if not cid or fp["side"] != "F.Cu":
+            if not cid or fp["side"] != side:
                 continue
             fp = main_pads(fp)
             if cid == "cia_a":                      # which CIA: CIA-B sits on the high data byte (D8-D15)
@@ -324,12 +329,12 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
             if pkg.startswith("DIP") and pin1:      # pin 1 decides which way the chip faces
                 spread_x = max(xs) - min(xs)
                 spread_y = max(ys) - min(ys)
-                if spread_x > spread_y:             # lying down
-                    rot = 270 if pin1["y"] > cy else 90
+                if spread_x > spread_y:             # lying down (turned over, the ends swap)
+                    rot = (270 if pin1["y"] > cy else 90) if not bottom else (90 if pin1["y"] > cy else 270)
                 else:
                     rot = 180 if pin1["y"] > cy else 0
             elif pin1:
-                ang = math.degrees(math.atan2(pin1["y"] - cy, pin1["x"] - cx))
+                ang = math.degrees(math.atan2(pin1["y"] - cy, (cx - pin1["x"]) if bottom else (pin1["x"] - cx)))
                 rot = (round((ang + 90) / 90) * 90) % 360
             c = T(cx, cy)
             smd = all(pd["kind"] == "smd" for pd in fp["pads"])

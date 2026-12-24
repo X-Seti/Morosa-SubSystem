@@ -1,4 +1,4 @@
-#this belongs in apps/gui/pcb_view.py - Version: 5
+#this belongs in apps/gui/pcb_view.py - Version: 6
 # X-Seti - December 24 2026 - Morosa - The real board: a KiCad layout with every trace, pour and part, live.
 
 """
@@ -96,6 +96,7 @@ class PcbCanvas(QWidget):
         self.power = power
         self.live, self.levels = True, {}
         self.colours = frozenset()                  # signal classes coloured in the overlay
+        self.bottom = False                         # looking at the underside
         self.redraw = QTimer(self)
         self.redraw.setSingleShot(True)
         self.redraw.timeout.connect(self._render)
@@ -126,20 +127,29 @@ class PcbCanvas(QWidget):
         p = QPainter(img)
         p.setClipRect(QRectF(0, 0, self.width(), self.height()))
         boxes = pcb_render.paint(p, self.b, self.zoom, self.ox, self.oy, self.lit, None, tuple(self.layers), True, self.sel,
-                                 self.colours)
+                                 self.colours, self.bottom)
         p.end()
         self.cache, self.cache_scale, self.cache_at = img, self.zoom, (self.ox, self.oy)
         z = self.zoom
-        self.boxes.update({r: QRectF((b.x() - self.ox) / z + x0, (b.y() - self.oy) / z + y0, b.width() / z, b.height() / z)
-                           for r, b in boxes.items()})
+        x1 = self.b["box"][2]
+        if self.bottom:                             # boxes kept in board millimetres, whichever side is shown
+            self.boxes = {r: QRectF(x1 - (b.right() - self.ox) / z, (b.y() - self.oy) / z + y0, b.width() / z, b.height() / z)
+                          for r, b in boxes.items()}
+        else:
+            self.boxes.update({r: QRectF((b.x() - self.ox) / z + x0, (b.y() - self.oy) / z + y0, b.width() / z, b.height() / z)
+                               for r, b in boxes.items()})
         self.update()
 
-    def to_mm(self, pos):  #vers 1
-        x0, y0, _, _ = self.b["box"]
+    def to_mm(self, pos):  #vers 2
+        x0, y0, x1, _ = self.b["box"]
+        if self.bottom:
+            return x1 - (pos.x() - self.ox) / self.zoom, (pos.y() - self.oy) / self.zoom + y0
         return (pos.x() - self.ox) / self.zoom + x0, (pos.y() - self.oy) / self.zoom + y0
 
-    def to_px(self, x, y):  #vers 1
-        x0, y0, _, _ = self.b["box"]
+    def to_px(self, x, y):  #vers 2
+        x0, y0, x1, _ = self.b["box"]
+        if self.bottom:
+            return QPointF(self.ox + (x1 - x) * self.zoom, self.oy + (y - y0) * self.zoom)
         return QPointF(self.ox + (x - x0) * self.zoom, self.oy + (y - y0) * self.zoom)
 
     def light(self, nets) -> None:  #vers 1
@@ -194,7 +204,7 @@ class PcbCanvas(QWidget):
             r = self.boxes[ref]
             a, b = self.to_px(r.left(), r.top()), self.to_px(r.right(), r.bottom())
             pad = (2 + 6 * g)
-            rr = QRectF(a, b).adjusted(-pad, -pad, pad, pad)
+            rr = QRectF(a, b).normalized().adjusted(-pad, -pad, pad, pad)
             p.setPen(QPen(QColor(255, 140, 40, int(80 + 170 * g)), 2 + 3 * g))
             p.setBrush(QColor(255, 120, 30, int(25 + 60 * g)))
             p.drawRoundedRect(rr, pad, pad)
@@ -301,6 +311,10 @@ class PcbWindow(QWidget):
             cb.setToolTip("Inner copper layer, hidden inside a real board" if name.startswith("In") else f"{label} copper")
             cb.toggled.connect(lambda on, n=name: self._layer(n, on))
             lay.addWidget(cb)
+        flip = QCheckBox("Bottom side")
+        flip.setToolTip("Turn the board over: the underside, its parts and its silkscreen")
+        flip.toggled.connect(self._flip)
+        lay.addWidget(flip)
         live = QCheckBox("Live signals")
         live.setChecked(True)
         live.setToolTip("Colour the lines whose level Morosa knows: red high, blue low")
@@ -377,6 +391,14 @@ class PcbWindow(QWidget):
         path, _ = QFileDialog.getSaveFileName(self, "Export board as SVG", str(Path.home() / f"{name}.svg"), "SVG (*.svg)")
         if path:
             export_svg(self.b, path, self.canvas.lit, tuple(self.canvas.layers))
+
+    def _flip(self, on: bool) -> None:  #vers 1
+        c = self.canvas
+        c.bottom, c.boxes = on, {}
+        x0, _, x1, _ = self.b["box"]                # keep the same part of the board under the middle of the view
+        mx = (c.width() / 2 - c.ox) / c.zoom
+        c.ox = c.width() / 2 - ((x1 - x0) - mx) * c.zoom
+        c._render()
 
     def _layer(self, name: str, on: bool) -> None:  #vers 1
         (self.canvas.layers.add if on else self.canvas.layers.discard)(name)
