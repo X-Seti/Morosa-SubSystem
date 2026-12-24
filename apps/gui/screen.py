@@ -534,12 +534,18 @@ class MachineScreen(QWidget):
                 p.drawText(cx, y + 4 + fm.ascent(), " | ")
                 cx += gap
 
-    def show_board(self) -> None:  #vers 1
+    def show_board(self) -> None:  #vers 2
         """The machine's board with its chips, lit by their work (apps/gui/board_view.py)."""
-        from apps.gui.board_view import BoardWindow
+        from apps.gui.board_view import BoardWindow, kicad_for
         if getattr(self, "board_win", None) is None:
             self.capture(False)
-            self.board_win = BoardWindow(self.m, getattr(self.m, "preset", ""))
+            preset = getattr(self.m, "preset", "")
+            path, title = kicad_for(preset)
+            if path:                                        # a real board layout: every trace and part
+                from apps.gui.pcb_view import PcbWindow
+                self.board_win = PcbWindow(self.m, path, title)
+            else:
+                self.board_win = BoardWindow(self.m, preset)
         self.board_win.show()
         self.board_win.raise_()
 

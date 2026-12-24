@@ -30,6 +30,7 @@ import html
 import importlib
 import json
 import pkgutil
+from pathlib import Path
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
@@ -59,6 +60,24 @@ def board_for(preset: str):  #vers 2
                           for k, c, x, y, r, lab, *rest in b["chips"]]
             return b
     return None
+
+
+def kicad_for(preset: str):  #vers 1
+    """(path, title) of a real KiCad layout for a machine: one set in the config ("kicad_boards":
+    {"A500+": "/path/to/board.kicad_pcb"}) or one shipped with Morosa; (None, '') when there is none."""
+    try:
+        from apps.methods import config
+        own = config._load().get("kicad_boards", {}).get(preset)
+    except Exception:
+        own = None
+    if own and Path(own).is_file():
+        return own, f"{preset} ({Path(own).name})"
+    b = board_for(preset)
+    if b and b.get("kicad"):
+        path = Path(boards.__path__[0]).parent / b["kicad"]
+        if path.is_file():
+            return str(path), b["name"]
+    return None, ""
 
 
 def load_layout(name: str) -> dict:  #vers 1

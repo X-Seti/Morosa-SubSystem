@@ -1,4 +1,4 @@
-#this belongs in apps/board/boards/a2000.py - Version: 1
+#this belongs in apps/board/boards/a2000.py - Version: 2
 # X-Seti - December 24 2026 - Morosa - The Amiga 2000 board: where its chips sit and which buses join them.
 
 """
@@ -9,6 +9,7 @@ number or package still to be confirmed for this board.
 """
 
 BOARD = {'name': 'Amiga 2000',
+ 'kicad': 'kicad_boards/amiga2000.kicad_pcb.gz',
  'presets': ('A2000',),
  'size': (400.0, 330.0),
  'note': 'Placement approximate',

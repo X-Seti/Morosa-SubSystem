@@ -1,0 +1,184 @@
+#this belongs in apps/board/pcb_render.py - Version: 1
+# X-Seti - December 24 2026 - Morosa - Paint a KiCad board as it looks: mask, copper, pours, pads, vias, silk, chips.
+
+"""
+paint(p, board, scale, ...) draws a board read by apps/board/kicad.py the way a real one looks under
+green solder mask: copper shows a lighter green, pads and vias are bare tinned metal, the silkscreen
+is white, and the chips Morosa knows sit on their footprints in their own packages (packages.py).
+Traces of chosen nets can be lit (a signal being traced, or busy).
+"""
+
+##Methods list -
+# chip_for
+# paint
+
+import math
+
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF
+
+from apps.board import packages, parts
+from apps.board.chips import chip
+
+MASK = QColor(18, 82, 44)                 # solder mask over bare board
+COPPER_UNDER = {"F.Cu": QColor(40, 120, 62), "B.Cu": QColor(26, 98, 52)}  # copper seen through the mask
+PAD = QColor(196, 196, 188)               # tinned (HASL) pads
+SILK = QColor(235, 238, 230)
+LIT = QColor(255, 150, 40)
+
+# footprint value (upper case, contains) -> chip file
+CHIP_BY_VALUE = (("MC68000", "cpu_68000"), ("68EC020", "cpu_68ec020"), ("68030", "cpu_68030"), ("68040", "cpu_68040"),
+                 ("68882", "fpu_68882"), ("PAULA", "paula"), ("8364", "paula"), ("AGNUS", "fat_agnus"), ("ALICE", "alice"),
+                 ("LISA", "lisa"), ("DENISE", "denise_8362"), ("8373", "super_denise"), ("8362", "denise_8362"),
+                 ("GARY", "gary"), ("GAYLE", "gayle"), ("BUSTER", "buster"), ("RAMSEY", "ramsey"), ("AKIKO", "akiko"),
+                 ("8520", "cia_a"), ("KICKSTART", "kickstart_rom"), ("27C400", "kickstart_rom"), ("WD33C93", "wd33c93"))
+
+
+def chip_for(value: str):  #vers 1
+    """The chip file for a footprint's value, or None."""
+    v = value.upper()
+    for key, cid in CHIP_BY_VALUE:
+        if key in v:
+            return cid
+    return None
+
+
+def _package_for(fp) -> str:
+    """A package name from a footprint's pads: DIP-n for two rows of through-hole pads, PLCC-n for four."""
+    th = [p for p in fp["pads"] if p["kind"] == "thru_hole"]
+    n = len(fp["pads"])
+    xs = sorted({round(p["x"], 1) for p in fp["pads"]})
+    ys = sorted({round(p["y"], 1) for p in fp["pads"]})
+    if th and len(th) == n and (len(xs) == 2 or len(ys) == 2):
+        return f"DIP-{n}"
+    if n in (44, 52, 68, 84) and len(xs) > 4 and len(ys) > 4:
+        return f"PLCC-{n}"
+    return f"DIP-{n}"
+
+
+def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozenset(), glow=None,
+          show=("B.Cu", "F.Cu"), chips_on=True, sel=None) -> dict:  #vers 1
+    """Paint the board with its top-left box corner at (ox, oy), scale pixels per mm. lit: net numbers to
+    light. glow: {reference: 0..1}. Returns {reference: QRectF} of the chips drawn, for clicks."""
+    x0, y0, x1, y1 = b["box"]
+    T = lambda x, y: QPointF(ox + (x - x0) * scale, oy + (y - y0) * scale)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    outline = QPainterPath()
+    if b["outline"]:
+        for (a, c) in b["outline"]:
+            outline.moveTo(T(*a))
+            outline.lineTo(T(*c))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(MASK)
+    p.drawRect(QRectF(T(x0, y0), T(x1, y1)))
+    for layer in ("B.Cu", "F.Cu"):                  # pours first, then traces, back layer under front
+        if layer not in show:
+            continue
+        col = COPPER_UNDER[layer]
+        if lit:                                     # a signal is being traced: everything else steps back
+            col = QColor(col.red() // 2 + 9, col.green() // 2 + 41, col.blue() // 2 + 22)
+        p.setPen(Qt.PenStyle.NoPen)
+        for lay, net, pts in b["zones"]:
+            if lay != layer:
+                continue
+            c = LIT if net in lit else col
+            p.setBrush(QColor(c.red(), c.green(), c.blue(), 150 if layer == "B.Cu" else 255))
+            p.drawPolygon(QPolygonF([T(*q) for q in pts]))
+        for (a, c), net, w in ((t[0:2], t[4], t[2]) for t in b["tracks"] if t[3] == layer and t[4] not in lit):
+            pen = QPen(col.lighter(112), max(0.6, w * scale))
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawLine(T(*a), T(*c))
+        for a, m, c, w, lay, net in b["arcs"]:
+            if lay != layer:
+                continue
+            pen = QPen(LIT if net in lit else col.lighter(112), max(0.6, w * scale))
+            p.setPen(pen)
+            path = QPainterPath(T(*a))
+            path.quadTo(T(2 * m[0] - (a[0] + c[0]) / 2, 2 * m[1] - (a[1] + c[1]) / 2), T(*c))
+            p.drawPath(path)
+    for t in b["tracks"]:                           # the traced signal, on top and easy to see at any zoom
+        if t[4] in lit and t[3] in show:
+            pen = QPen(LIT if t[3] == "F.Cu" else LIT.darker(125), max(2.4, t[2] * scale))
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            p.setPen(pen)
+            p.drawLine(T(*t[0]), T(*t[1]))
+    p.setPen(Qt.PenStyle.NoPen)
+    for fp in b["footprints"]:                       # pads: bare metal
+        for pd in fp["pads"]:
+            if pd["kind"] == "np_thru_hole":
+                continue
+            if pd["kind"] == "smd" and not any(l.startswith(("F.", "*.")) for l in pd["layers"]) and "F.Cu" in show:
+                pass
+            c = T(pd["x"], pd["y"])
+            w, h = pd["w"] * scale, pd["h"] * scale
+            p.setBrush(LIT if pd["net"] in lit else PAD)
+            p.save()
+            p.translate(c)
+            p.rotate(-pd["rot"])
+            if pd["shape"] == "circle" or (pd["shape"] == "oval" and abs(w - h) < 0.01):
+                p.drawEllipse(QPointF(0, 0), w / 2, h / 2)
+            elif pd["shape"] in ("oval", "roundrect"):
+                r = min(w, h) / 2 if pd["shape"] == "oval" else min(w, h) * 0.25
+                p.drawRoundedRect(QRectF(-w / 2, -h / 2, w, h), r, r)
+            else:
+                p.drawRect(QRectF(-w / 2, -h / 2, w, h))
+            if pd["drill"]:
+                p.setBrush(QColor(20, 20, 20))
+                p.drawEllipse(QPointF(0, 0), pd["drill"] * scale / 2, pd["drill"] * scale / 2)
+            p.restore()
+    for (at, size, drill, net) in b["vias"]:
+        c = T(*at)
+        p.setBrush(LIT if net in lit else PAD.darker(115))
+        p.drawEllipse(c, size * scale / 2, size * scale / 2)
+        p.setBrush(QColor(20, 20, 20))
+        p.drawEllipse(c, drill * scale / 2, drill * scale / 2)
+    p.setPen(QPen(SILK, max(0.6, 0.15 * scale)))
+    for fp in b["footprints"]:
+        if fp["side"] != "F.Cu":
+            continue
+        for a, c, lay in fp["silk"]:
+            if lay == "F.SilkS":
+                p.drawLine(T(*a), T(*c))
+    p.setPen(QPen(QColor(10, 40, 20), 2))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPath(outline)
+    boxes = {}
+    for fp in b["footprints"]:                       # every other part: logic, resistors, capacitors ...
+        if fp["side"] != "F.Cu" or (chips_on and chip_for(fp["value"])):
+            continue
+        r = parts.paint_part(p, fp, T, scale, (glow or {}).get(fp["ref"], 0.0), fp["ref"] == sel)
+        if r is not None:
+            boxes[fp["ref"]] = r
+    if chips_on:                                    # the chips Morosa knows, in their packages
+        for fp in b["footprints"]:
+            cid = chip_for(fp["value"])
+            if not cid or fp["side"] != "F.Cu":
+                continue
+            if cid == "cia_a":                      # which CIA: CIA-B sits on the high data byte (D8-D15)
+                d0 = next((pd for pd in fp["pads"] if pd["num"] == "33"), None)
+                if d0 and b["nets"].get(d0["net"], "").lstrip("/").upper() in ("D8", "D08"):
+                    cid = "cia_b"
+            info = chip(cid).CHIP
+            pkg = _package_for(fp)
+            if pkg.split("-")[0] != info["package"].split("-")[0] or pkg != info["package"]:
+                pkg = pkg if pkg.startswith(("DIP", "PLCC")) else info["package"]
+            xs = [pd["x"] for pd in fp["pads"]]
+            ys = [pd["y"] for pd in fp["pads"]]
+            cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+            pin1 = next((pd for pd in fp["pads"] if pd["num"] == "1"), None)
+            rot = 0
+            if pkg.startswith("DIP") and pin1:      # pin 1 decides which way the chip faces
+                spread_x = max(xs) - min(xs)
+                spread_y = max(ys) - min(ys)
+                if spread_x > spread_y:             # lying down
+                    rot = 270 if pin1["y"] > cy else 90
+                else:
+                    rot = 180 if pin1["y"] > cy else 0
+            elif pin1:
+                ang = math.degrees(math.atan2(pin1["y"] - cy, pin1["x"] - cx))
+                rot = (round((ang + 90) / 90) * 90) % 360
+            c = T(cx, cy)
+            boxes[fp["ref"]] = packages.draw(p, pkg, c.x(), c.y(), scale, rot, info["name"], fp["ref"],
+                                             (glow or {}).get(fp["ref"], 0.0), fp["ref"] == sel, own_pads=False)
+    return boxes

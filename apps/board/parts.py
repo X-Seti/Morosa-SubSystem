@@ -1,0 +1,281 @@
+#this belongs in apps/board/parts.py - Version: 1
+# X-Seti - December 24 2026 - Morosa - The board's other parts: logic chips, resistors, capacitors, diodes,
+# crystals, transistors, connectors, ferrites, resistor packs and the battery, drawn on their footprints.
+
+"""
+paint_part(p, fp, T, scale) draws one footprint read by kicad.py as the part it is, chosen by its
+reference letters (R, C, D, Q, U, Y, X, RP, FB, CN, J, BT ...) and its value: resistors get their
+colour bands worked out from the value, capacitors are ceramic discs, blue boxes or electrolytic cans
+by value, diodes show their cathode band on pin 1, logic chips are DIPs marked with their part number.
+"""
+
+##Methods list -
+# kind_of
+# bands
+# paint_part
+
+import math
+import re
+
+from PyQt6.QtCore import QPointF, QRectF, Qt
+from PyQt6.QtGui import QColor, QFont, QLinearGradient, QPainter, QPen, QRadialGradient
+
+from apps.board import packages
+
+BAND = [QColor(20, 20, 20), QColor(120, 70, 30), QColor(210, 30, 30), QColor(240, 130, 20), QColor(240, 220, 30),
+        QColor(40, 160, 60), QColor(40, 80, 220), QColor(140, 60, 190), QColor(130, 130, 130), QColor(245, 245, 245)]
+GOLD = QColor(200, 160, 50)
+SILVER = QColor(200, 200, 205)
+
+
+def kind_of(ref: str) -> str:  #vers 1
+    """The reference's letters: 'R', 'C', 'RP', 'U' ..."""
+    m = re.match(r"[A-Za-z]+", ref)
+    return m.group(0).upper() if m else ""
+
+
+def bands(value: str):  #vers 1
+    """Colour bands for a resistor value like '4.7k', '330', '1M': two digits, a multiplier, gold."""
+    m = re.match(r"\s*([\d.]+)\s*([kKmMrR]?)", value)
+    if not m:
+        return None
+    try:
+        ohms = float(m.group(1)) * {"k": 1e3, "K": 1e3, "m": 1e6, "M": 1e6}.get(m.group(2), 1)
+    except ValueError:
+        return None
+    if ohms < 1:
+        return None
+    exp = int(math.floor(math.log10(ohms))) - 1
+    digits = round(ohms / 10 ** exp)
+    if digits >= 100:
+        digits //= 10
+        exp += 1
+    d1, d2 = divmod(digits, 10)
+    mult = BAND[exp] if 0 <= exp <= 9 else (GOLD if exp == -1 else SILVER)
+    return [BAND[d1], BAND[d2], mult, GOLD]
+
+
+def _ends(fp):
+    """Centre, angle (degrees) and spacing of a two-ended part, from its first and last pads."""
+    pads = sorted(fp["pads"], key=lambda q: q["num"])
+    a, b = pads[0], pads[-1]
+    cx, cy = (a["x"] + b["x"]) / 2, (a["y"] + b["y"]) / 2
+    return cx, cy, math.degrees(math.atan2(b["y"] - a["y"], b["x"] - a["x"])), math.hypot(b["x"] - a["x"], b["y"] - a["y"]), a
+
+
+def _text(p, rect, text, px, colour=QColor(210, 210, 205)):
+    f = QFont("monospace")
+    f.setPixelSize(max(5, int(px)))
+    p.setFont(f)
+    p.setPen(colour)
+    p.drawText(rect, Qt.AlignmentFlag.AlignCenter, text)
+
+
+def _uf(value: str) -> float:
+    m = re.match(r"\s*([\d.]+)\s*([pnuµ]?)F", value)
+    if not m:
+        return 0.0
+    return float(m.group(1)) * {"p": 1e-6, "n": 1e-3, "u": 1.0, "µ": 1.0}.get(m.group(2), 1.0)
+
+
+def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, selected: bool = False):  #vers 1
+    """Draw one footprint as its part. T(x, y) gives pixels. Returns its box (QRectF) or None."""
+    k, v, pads = kind_of(fp["ref"]), fp["value"], fp["pads"]
+    if not pads or k in ("H", "MH", "TP", "FID"):
+        return None
+    n = len(pads)
+    xs, ys = [q["x"] for q in pads], [q["y"] for q in pads]
+    p.save()
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    box = None
+    if n == 2 and k in ("R", "FB", "D", "C", "Y", "L", "F", "BT"):
+        cx, cy, ang, dist, pin1 = _ends(fp)
+        c = T(cx, cy)
+        p.translate(c)
+        p.rotate(ang)
+        L = dist * scale
+        if k == "R":                                # axial resistor: beige body, colour bands
+            bl, bw = L * 0.62, max(3.0, 2.3 * scale)
+            body = QRectF(-bl / 2, -bw / 2, bl, bw)
+            p.setPen(QPen(SILVER, max(0.8, 0.5 * scale)))
+            p.drawLine(QPointF(-L / 2, 0), QPointF(L / 2, 0))
+            p.setPen(Qt.PenStyle.NoPen)
+            g = QLinearGradient(0, -bw / 2, 0, bw / 2)
+            g.setColorAt(0, QColor(232, 205, 160))
+            g.setColorAt(0.5, QColor(212, 182, 135))
+            g.setColorAt(1, QColor(170, 140, 100))
+            p.setBrush(g)
+            p.drawRoundedRect(body, bw / 2, bw / 2)
+            for i, col in enumerate(bands(v) or []):
+                x = -bl / 2 + bl * (0.18 + i * 0.17 + (0.1 if i == 3 else 0))
+                p.setBrush(col)
+                p.drawRect(QRectF(x, -bw / 2, bl * 0.08, bw))
+            box = body
+        elif k == "D":                              # glass signal diode or black rectifier, band at the cathode
+            glass = "4148" in v or "914" in v
+            bl, bw = L * 0.55, max(2.5, (1.9 if glass else 2.7) * scale)
+            p.setPen(QPen(SILVER, max(0.8, 0.5 * scale)))
+            p.drawLine(QPointF(-L / 2, 0), QPointF(L / 2, 0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(210, 110, 40, 230) if glass else QColor(30, 30, 32))
+            body = QRectF(-bl / 2, -bw / 2, bl, bw)
+            p.drawRoundedRect(body, bw / 3, bw / 3)
+            p.setBrush(QColor(20, 20, 20) if glass else SILVER)
+            p.drawRect(QRectF(-bl / 2 + bl * 0.08, -bw / 2, bl * 0.12, bw))    # pin 1 is the cathode (K)
+            box = body
+        elif k == "FB" or k == "L":                 # ferrite bead: a grey sleeve on the wire
+            bl, bw = L * 0.45, max(2.5, 2.4 * scale)
+            p.setPen(QPen(SILVER, max(0.8, 0.5 * scale)))
+            p.drawLine(QPointF(-L / 2, 0), QPointF(L / 2, 0))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(70, 72, 76))
+            box = QRectF(-bl / 2, -bw / 2, bl, bw)
+            p.drawRoundedRect(box, bw / 4, bw / 4)
+        elif k == "C":
+            uf = _uf(v)
+            if (uf >= 1.0 or "V" in v) and dist > 7.0:   # axial electrolytic, lying along its leads
+                bl, bw = L * 0.7, max(4.0, min(dist * 0.45, 8.0) * scale)
+                p.setPen(QPen(SILVER, max(0.8, 0.5 * scale)))
+                p.drawLine(QPointF(-L / 2, 0), QPointF(L / 2, 0))
+                g = QLinearGradient(0, -bw / 2, 0, bw / 2)
+                g.setColorAt(0, QColor(70, 100, 180))
+                g.setColorAt(0.5, QColor(40, 60, 140))
+                g.setColorAt(1, QColor(20, 30, 80))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(g)
+                box = QRectF(-bl / 2, -bw / 2, bl, bw)
+                p.drawRoundedRect(box, bw / 4, bw / 4)
+                p.setBrush(QColor(200, 200, 215, 200))
+                p.drawRect(QRectF(-bl / 2 + bl * 0.08, -bw / 2, bl * 0.1, bw))
+            elif uf >= 1.0 or "V" in v:             # radial electrolytic can, seen from above: sleeve, vent, minus stripe
+                r = min(max(dist * 1.0, 2.5), 6.5) * scale
+                g = QRadialGradient(QPointF(-r * 0.3, -r * 0.3), r * 1.4)
+                g.setColorAt(0, QColor(60, 90, 170))
+                g.setColorAt(1, QColor(20, 35, 90))
+                p.setPen(QPen(QColor(15, 25, 60), 1))
+                p.setBrush(g)
+                p.drawEllipse(QPointF(0, 0), r, r)
+                p.setPen(QPen(QColor(200, 200, 210), max(0.8, 0.25 * scale)))
+                p.drawLine(QPointF(-r * 0.5, 0), QPointF(r * 0.5, 0))
+                p.drawLine(QPointF(0, -r * 0.5), QPointF(0, r * 0.5))
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(200, 200, 215, 200))
+                p.drawChord(QRectF(-r, -r, 2 * r, 2 * r), 60 * 16, 60 * 16)   # the minus stripe
+                box = QRectF(-r, -r, 2 * r, 2 * r)
+            elif uf >= 0.05:                        # 0.1 uF and up: blue box
+                bl, bw = max(L * 1.1, 4.5 * scale), max(2.5, 2.6 * scale)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(40, 90, 190))
+                box = QRectF(-bl / 2, -bw / 2, bl, bw)
+                p.drawRoundedRect(box, bw / 3, bw / 3)
+            else:                                   # small ceramic disc
+                r = max(1.6, max(L * 0.55, 2.0 * scale) / 2)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(205, 120, 40))
+                box = QRectF(-r * 1.25, -r * 0.65, r * 2.5, r * 1.3)
+                p.drawRoundedRect(box, r * 0.6, r * 0.6)
+        elif k == "Y":                              # watch crystal: a small silver can
+            bl, bw = L * 1.2, max(2.0, 2.0 * scale)
+            g = QLinearGradient(0, -bw / 2, 0, bw / 2)
+            g.setColorAt(0, QColor(230, 230, 235))
+            g.setColorAt(1, QColor(150, 150, 158))
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(g)
+            box = QRectF(-bl / 2, -bw / 2, bl, bw)
+            p.drawRoundedRect(box, bw / 2, bw / 2)
+        elif k == "BT":                             # barrel battery
+            bl, bw = L * 1.1, max(4.0, 7.0 * scale)
+            p.setPen(QPen(QColor(10, 30, 80), 1))
+            p.setBrush(QColor(30, 70, 170))
+            box = QRectF(-bl / 2, -bw / 2, bl, bw)
+            p.drawRoundedRect(box, bw / 2, bw / 2)
+            _text(p, box, "Ni-Cd 3.6V", bw * 0.35, QColor(230, 230, 230))
+        else:                                       # fuse and the like: a small cream block
+            bl, bw = L * 0.6, max(2.0, 2.2 * scale)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(200, 190, 160))
+            box = QRectF(-bl / 2, -bw / 2, bl, bw)
+            p.drawRect(box)
+        p.restore()
+        return QRectF(T(min(xs), min(ys)), T(max(xs), max(ys))).adjusted(-3, -3, 3, 3)
+    if k == "Q" or (k == "U" and n == 3):           # TO-92: a black D seen from above
+        cx, cy = sum(xs) / n, sum(ys) / n
+        c = T(cx, cy)
+        a = math.degrees(math.atan2(ys[-1] - ys[0], xs[-1] - xs[0]))
+        p.translate(c)
+        p.rotate(a)
+        r = 2.4 * scale
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(28, 28, 30))
+        p.drawChord(QRectF(-r, -r * 0.9, 2 * r, 2 * r), 0, 180 * 16)
+        p.drawRect(QRectF(-r, r * 0.05, 2 * r, r * 0.25))
+        p.restore()
+        return QRectF(T(min(xs), min(ys)), T(max(xs), max(ys))).adjusted(-r, -r, r, r)
+    if k in ("RP", "RPF", "RN"):                    # SIP resistor pack: a tall thin block along its pins
+        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+        horiz = x1 - x0 >= y1 - y0
+        pad = 1.2
+        r = QRectF(T(x0 - pad, y0 - pad), T(x1 + pad, y1 + pad)) if True else None
+        if horiz:
+            r = QRectF(T(x0 - pad, y0 - 1.3), T(x1 + pad, y1 + 1.3))
+        else:
+            r = QRectF(T(x0 - 1.3, y0 - pad), T(x1 + 1.3, y1 + pad))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(40, 40, 44) if "isolated" in v else QColor(200, 170, 60))
+        p.drawRoundedRect(r, 2, 2)
+        if horiz and r.height() > 6:
+            _text(p, r, v.split(" ")[0], r.height() * 0.6, QColor(230, 230, 230) if "isolated" in v else QColor(40, 30, 10))
+        p.restore()
+        return r
+    if k == "X" and n == 4:                         # crystal oscillator: a metal can
+        r = QRectF(T(min(xs) - 1.5, min(ys) - 1.5), T(max(xs) + 1.5, max(ys) + 1.5))
+        g = QLinearGradient(r.topLeft(), r.bottomRight())
+        g.setColorAt(0, QColor(235, 235, 240))
+        g.setColorAt(1, QColor(140, 140, 148))
+        p.setPen(QPen(QColor(110, 110, 115), 1))
+        p.setBrush(g)
+        p.drawRoundedRect(r, 3, 3)
+        _text(p, r, v.split(" ")[0], max(6, r.height() * 0.18), QColor(40, 40, 40))
+        p.restore()
+        return r
+    if k in ("CN", "J", "P", "JP", "SW"):            # connectors and headers: black plastic over the pins
+        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+        r = QRectF(T(x0 - 1.4, y0 - 1.4), T(x1 + 1.4, y1 + 1.4))
+        dsub = v.upper().startswith("DB")
+        if n == 2 and "Jumper" in v:
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(30, 30, 30))
+            p.drawRect(r)
+            if "Bridged" in v:
+                p.setBrush(QColor(30, 60, 160))
+                p.drawRect(r.adjusted(1, 1, -1, -1))
+        else:
+            p.setPen(QPen(QColor(10, 10, 10), 1))
+            p.setBrush(QColor(150, 150, 158) if dsub else QColor(34, 34, 36, 235))
+            p.drawRect(r)
+            for q in pads:                          # the pin tips show through
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(200, 180, 90))
+                p.drawRect(QRectF(T(q["x"], q["y"]) - QPointF(0.4 * scale, 0.4 * scale), T(q["x"], q["y"]) + QPointF(0.4 * scale, 0.4 * scale)))
+            if r.height() > 8 and r.width() > 20:
+                _text(p, r, v, min(r.height() * 0.45, 3.2 * scale), QColor(60, 60, 60) if dsub else QColor(200, 200, 200))
+        p.restore()
+        return r
+    if k == "U" or n >= 6:                          # any other chip: a DIP (or PLCC) marked with its part number
+        cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+        xs2, ys2 = sorted({round(x, 1) for x in xs}), sorted({round(y, 1) for y in ys})
+        pin1 = next((q for q in pads if q["num"] == "1"), pads[0])
+        if len(xs2) == 2 or len(ys2) == 2:
+            pkg = f"DIP-{n}"
+            lying = (max(xs) - min(xs)) > (max(ys) - min(ys))
+            rot = (270 if pin1["y"] > cy else 90) if lying else (180 if pin1["y"] > cy else 0)
+            wide = abs((xs2[-1] - xs2[0]) if not lying else (ys2[-1] - ys2[0])) > 10
+            if not wide and n >= 24:
+                pkg = f"DIP-{n}"
+        else:
+            pkg, rot = f"PLCC-{n}", 0
+        c = T(cx, cy)
+        p.restore()
+        return packages.draw(p, pkg, c.x(), c.y(), scale, rot, v.split(" ")[0][:10], fp["ref"], glow, selected, own_pads=False)
+    p.restore()
+    return None

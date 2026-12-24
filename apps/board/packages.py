@@ -1,4 +1,4 @@
-#this belongs in apps/board/packages.py - Version: 3
+#this belongs in apps/board/packages.py - Version: 4
 # X-Seti - December 24 2026 - Morosa - Chip packages drawn to scale, and chip icons drawn from them.
 
 """
@@ -14,7 +14,7 @@ icon() makes the chip's icon from the same drawing, so every chip's icon is its 
 import math
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
 
 PLCC_BODY = {20: 9.0, 28: 11.5, 32: 11.5, 44: 16.6, 52: 19.1, 68: 24.2, 84: 29.3}   # mm square
 QFP_BODY = {100: (20.0, 14.0, 30, 20), 64: (14.0, 14.0, 16, 16), 52: (10.0, 10.0, 13, 13), 160: (28.0, 28.0, 40, 40)}
@@ -45,7 +45,7 @@ def geometry(package: str):  #vers 1
     if kind in ("DIP", "SOJ"):
         half, pitch = n // 2, 2.54 if kind == "DIP" else 1.27
         h = half * pitch + (1.5 if kind == "DIP" else 1.2)
-        w = (13.7 if n >= 24 else 6.4) if kind == "DIP" else 10.2
+        w = (20.3 if n >= 64 else 13.7 if n >= 24 else 6.4) if kind == "DIP" else 10.2   # 900, 600, 300 mil rows
         top = -(half - 1) * pitch / 2
         pins = [(-w / 2, top + i * pitch, "l") for i in range(half)]                 # down the left
         pins += [(w / 2, top + (half - 1 - i) * pitch, "r") for i in range(half)]    # up the right
@@ -82,7 +82,7 @@ def geometry(package: str):  #vers 1
 
 
 def draw(p: QPainter, package: str, cx: float, cy: float, scale: float, rot: int = 0,
-         name: str = "", part: str = "", glow: float = 0.0, selected: bool = False) -> QRectF:  #vers 1
+         name: str = "", part: str = "", glow: float = 0.0, selected: bool = False, own_pads: bool = True) -> QRectF:  #vers 2
     """Paint a package centred on (cx, cy) in pixels, scale pixels per mm, rot in 90s. Returns its box."""
     w, h, pins, lead = geometry(package)
     p.save()
@@ -102,7 +102,7 @@ def draw(p: QPainter, package: str, cx: float, cy: float, scale: float, rot: int
     m_ = (lead + 0.8) * scale
     p.drawRect(body.adjusted(-m_, -m_, m_, m_) if not package.startswith("PGA") else body.adjusted(-0.8 * scale, -0.8 * scale, 0.8 * scale, 0.8 * scale))
     p.setPen(Qt.PenStyle.NoPen)
-    if package.startswith("DIP"):                       # through-hole pads under the legs
+    if package.startswith("DIP") and own_pads:          # through-hole pads under the legs (a real board has its own)
         p.setBrush(QColor(200, 170, 90))
         r = max(0.9, 0.8 * scale)
         for x, y, side in pins:
@@ -157,25 +157,36 @@ def draw(p: QPainter, package: str, cx: float, cy: float, scale: float, rot: int
             iy = y * 0.82 if side in "tb" else y * 0.75
             p.drawEllipse(QPointF(ix * scale, iy * scale), r, r)
     p.restore()
-    if name and scale > 1.2:                            # text stays upright whatever the rotation
+    if name and scale > 1.2:                            # markings: printed pale grey, like the real parts
         p.save()
-        p.setPen(QColor(205, 205, 200))                 # markings: printed pale grey, like the real parts
-        f = QFont("monospace")
-        f.setPixelSize(max(7, int(2.6 * scale)))
-        f.setBold(True)
-        p.setFont(f)
         bw, bh = (h, w) if rot % 180 else (w, h)
-        box = QRectF(cx - bw / 2 * scale, cy - bh / 2 * scale, bw * scale, bh * scale)
-        txt = name if bh * scale < 6 * scale or not part else name + "\n" + part
-        if part and bh > 8 and bw >= 12:                # room for the part number too
+        tall = bh > bw * 1.6 and bw < 12                # a narrow chip prints along its length
+        if tall:
+            p.translate(cx, cy)
+            p.rotate(-90)
+            bw, bh = bh, bw
+            cx0, cy0 = 0.0, 0.0
+        else:
+            cx0, cy0 = cx, cy
+        box = QRectF(cx0 - bw / 2 * scale, cy0 - bh / 2 * scale, bw * scale, bh * scale)
+        f = QFont("monospace")
+        f.setBold(True)
+        size = 2.6 * scale
+        f.setPixelSize(max(5, int(size)))
+        while size > 5 and QFontMetricsF(f).horizontalAdvance(name) > box.width() * 0.86:
+            size *= 0.9                                 # shrink until the part number fits the body
+            f.setPixelSize(max(5, int(size)))
+        p.setFont(f)
+        p.setPen(QColor(205, 205, 200))
+        if part and bh > 8 and bw >= 12:                # room for the reference too
             f2 = QFont("monospace")
-            f2.setPixelSize(max(6, int(1.8 * scale)))
+            f2.setPixelSize(max(5, int(min(1.8 * scale, size * 0.75))))
             p.drawText(box.adjusted(0, 0, 0, -bh * scale * 0.18), Qt.AlignmentFlag.AlignCenter, name)
             p.setFont(f2)
             p.setPen(QColor(170, 170, 170))
             p.drawText(box.adjusted(0, bh * scale * 0.3, 0, 0), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, part)
         else:
-            p.drawText(box, Qt.AlignmentFlag.AlignCenter, txt.split("\n")[0])
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, name)
         p.restore()
     bw, bh = (h, w) if rot % 180 else (w, h)
     return QRectF(cx - bw / 2 * scale, cy - bh / 2 * scale, bw * scale, bh * scale)
