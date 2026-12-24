@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#this belongs in root /morosa-run - Version: 7
+#this belongs in root /morosa-run - Version: 8
 # X-Seti - December 22 2026 - Morosa - Run one Amiga program on the Linux desktop.
 
 """
@@ -387,6 +387,11 @@ def main(argv: list) -> int:  #vers 5
         return fill_from_vault(opts)
     if opts["action"] == "terminal":
         return in_terminal(exe, opts)
+    if opts["program"] and not os.path.exists(opts["program"]):   # "SysInfo" finds SysInfo.adf, .lha, ...
+        for end in ("",) + tuple("." + e.lstrip(".") for e in MACHINE_ENDINGS) + (".lha", ".lzh", ".lzx"):
+            if end and os.path.isfile(opts["program"] + end):
+                opts["program"] += end
+                break
     if opts["program"].lower().endswith(MACHINE_ENDINGS):    # a disk or disc: boot it in the full machine
         from apps.methods import disk_boot
         name = opts["profile"]
