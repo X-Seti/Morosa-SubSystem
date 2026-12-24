@@ -1,0 +1,61 @@
+#this belongs in apps/board/boards/a3000.py - Version: 1
+# X-Seti - December 24 2026 - Morosa - The Amiga 3000 board: where its chips sit and which buses join them.
+
+"""
+Amiga 3000 motherboard, seen from above with the back edge (the ports) at the top; millimetres from the
+top-left corner. Placement is approximate: the chips are in their real neighbourhoods, not at
+measured positions (Edit layout in the board view moves them). Chips marked check have a part
+number or package still to be confirmed for this board.
+"""
+
+BOARD = {'name': 'Amiga 3000',
+ 'presets': ('A3000',),
+ 'size': (360.0, 300.0),
+ 'note': 'Placement approximate',
+ 'chips': [('cia_a', 'cia_a', 50, 230, 90, 'CIA-A'),
+           ('cia_b', 'cia_b', 50, 262, 90, 'CIA-B'),
+           ('agnus', 'fat_agnus', 150, 230, 0, 'Agnus', {'part': '8372B'}),
+           ('denise', 'super_denise', 205, 225, 90, 'Super Denise'),
+           ('paula', 'paula', 205, 270, 90, 'Paula'),
+           ('cpu', 'cpu_68030', 270, 160, 0, '68030'),
+           ('fpu', 'fpu_68882', 315, 160, 0, '68882'),
+           ('fat_gary', 'fat_gary', 255, 225, 0, 'Fat Gary'),
+           ('ramsey', 'ramsey', 300, 225, 0, 'Ramsey', {'check': True}),
+           ('buster', 'buster', 150, 175, 0, 'Super Buster', {'part': 'Super Buster 390539'}),
+           ('dmac', 'dmac', 100, 175, 0, 'SDMAC', {'part': '390537 (SDMAC)', 'check': True}),
+           ('scsi', 'wd33c93', 60, 175, 0, 'WD33C93A'),
+           ('rom_hi', 'kickstart_rom', 300, 270, 90, 'ROM hi'),
+           ('rom_lo', 'kickstart_rom', 300, 290, 90, 'ROM lo'),
+           ('ram0', 'chip_ram', 110, 270, 0, 'RAM', {'package': 'SOJ-40', 'part': 'chip RAM', 'check': True}),
+           ('ram1', 'chip_ram', 124, 270, 0, 'RAM', {'package': 'SOJ-40', 'part': 'chip RAM', 'check': True}),
+           ('ram2', 'chip_ram', 138, 270, 0, 'RAM', {'package': 'SOJ-40', 'part': 'chip RAM', 'check': True}),
+           ('ram3', 'chip_ram', 152, 270, 0, 'RAM', {'package': 'SOJ-40', 'part': 'chip RAM', 'check': True})],
+ 'connectors': [('Zorro III 1', 30, 40, 260, 10),
+                ('Zorro III 2', 30, 60, 260, 10),
+                ('Zorro III 3', 30, 80, 260, 10),
+                ('Zorro III 4', 30, 100, 260, 10),
+                ('Video slot', 30, 125, 180, 10),
+                ('Fast RAM (ZIP sockets)', 320, 40, 35, 100),
+                ('SCSI', 20, 140, 60, 10),
+                ('Rear ports', 0, 0, 360, 10)],
+ 'buses': [('CPU bus: address and data',
+            '#FF8C00',
+            ['cpu',
+             'cia_a',
+             'cia_b',
+             'fpu',
+             'fat_gary',
+             'ramsey',
+             'buster',
+             'dmac',
+             'scsi',
+             'rom_hi',
+             'rom_lo',
+             'agnus',
+             'fpu']),
+           ('Chip bus: chip RAM data and the register address (RGA)',
+            '#0078FF',
+            ['agnus', 'denise', 'paula', 'ram0', 'ram1', 'ram2', 'ram3']),
+           ('Interrupts: requests to Paula, the level to the CPU',
+            '#FF3C3C',
+            ['paula', 'cpu', 'cia_a', 'cia_b', 'dmac'])]}

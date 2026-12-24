@@ -1,4 +1,4 @@
-#this belongs in apps/board/packages.py - Version: 1
+#this belongs in apps/board/packages.py - Version: 3
 # X-Seti - December 24 2026 - Morosa - Chip packages drawn to scale, and chip icons drawn from them.
 
 """
@@ -14,10 +14,11 @@ icon() makes the chip's icon from the same drawing, so every chip's icon is its 
 import math
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QFont, QPainter, QPen, QPixmap
+from PyQt6.QtGui import QBrush, QColor, QFont, QLinearGradient, QPainter, QPen, QPixmap, QRadialGradient
 
 PLCC_BODY = {20: 9.0, 28: 11.5, 32: 11.5, 44: 16.6, 52: 19.1, 68: 24.2, 84: 29.3}   # mm square
-QFP_BODY = {100: (20.0, 14.0, 30, 20), 64: (14.0, 14.0, 16, 16), 52: (10.0, 10.0, 13, 13)}  # long, short, pins per long / short side
+QFP_BODY = {100: (20.0, 14.0, 30, 20), 64: (14.0, 14.0, 16, 16), 52: (10.0, 10.0, 13, 13), 160: (28.0, 28.0, 40, 40)}
+PGA_GRID = {68: 11, 128: 13, 179: 18}                     # pins on a 2.54 mm grid, rings from the outside in  # long, short, pins per long / short side
 
 
 def geometry(package: str):  #vers 1
@@ -26,7 +27,21 @@ def geometry(package: str):  #vers 1
     'l', 'r', 't' or 'b'. Pin 1 is first. Unrotated, DIPs and SOJs stand upright (pins left and right)."""
     kind, _, n = package.partition("-")
     n = int(n or 0)
+    kind = "QFP" if kind == "PQFP" else kind
     pins = []
+    if kind == "PGA":                                   # pins under the body: side 'p'
+        g = PGA_GRID.get(n, int(n ** 0.5) + 2)
+        side = (g - 1) * 2.54 + 3.0
+        ring = 0
+        while len(pins) < n and ring < g // 2:
+            lo, hi = ring, g - 1 - ring
+            cells = [(c, lo) for c in range(lo, hi)] + [(hi, r) for r in range(lo, hi)] + \
+                    [(c, hi) for c in range(hi, lo, -1)] + [(lo, r) for r in range(hi, lo, -1)]
+            for c, r in cells:
+                if len(pins) < n:
+                    pins.append(((c - (g - 1) / 2) * 2.54, (r - (g - 1) / 2) * 2.54, "p"))
+            ring += 1
+        return side, side, pins, 0.0
     if kind in ("DIP", "SOJ"):
         half, pitch = n // 2, 2.54 if kind == "DIP" else 1.27
         h = half * pitch + (1.5 if kind == "DIP" else 1.2)
@@ -80,21 +95,56 @@ def draw(p: QPainter, package: str, cx: float, cy: float, scale: float, rot: int
         p.setPen(Qt.PenStyle.NoPen)
         p.setBrush(g)
         p.drawRoundedRect(QRectF(-w / 2 * scale - pad, -h / 2 * scale - pad, w * scale + 2 * pad, h * scale + 2 * pad), pad, pad)
-    lw = max(0.6, 0.45 * scale)                         # leads
-    p.setPen(Qt.PenStyle.NoPen)
-    p.setBrush(QColor(200, 200, 205))
     pin_w = max(1.0, (0.5 if package.startswith(("DIP", "SOJ", "PLCC")) else 0.3) * scale)
-    for x, y, side in pins:
+    body = QRectF(-w / 2 * scale, -h / 2 * scale, w * scale, h * scale)
+    p.setBrush(Qt.BrushStyle.NoBrush)                   # silkscreen: the white outline printed on the board
+    p.setPen(QPen(QColor(235, 240, 230, 150), max(0.8, 0.18 * scale)))
+    m_ = (lead + 0.8) * scale
+    p.drawRect(body.adjusted(-m_, -m_, m_, m_) if not package.startswith("PGA") else body.adjusted(-0.8 * scale, -0.8 * scale, 0.8 * scale, 0.8 * scale))
+    p.setPen(Qt.PenStyle.NoPen)
+    if package.startswith("DIP"):                       # through-hole pads under the legs
+        p.setBrush(QColor(200, 170, 90))
+        r = max(0.9, 0.8 * scale)
+        for x, y, side in pins:
+            ox = (x - lead / 2) if side == "l" else (x + lead / 2)
+            p.drawEllipse(QPointF(ox * scale, y * scale), r, r)
+    for x, y, side in pins:                             # leads: tinned silver with a lighter ridge
+        if side == "p":
+            continue
         if side in "lr":
             dx = -lead if side == "l" else 0
-            p.drawRect(QRectF((x + dx) * scale, y * scale - pin_w / 2, lead * scale, pin_w))
+            rect = QRectF((x + dx) * scale, y * scale - pin_w / 2, lead * scale, pin_w)
         else:
             dy = -lead if side == "t" else 0
-            p.drawRect(QRectF(x * scale - pin_w / 2, (y + dy) * scale, pin_w, lead * scale))
-    body = QRectF(-w / 2 * scale, -h / 2 * scale, w * scale, h * scale)
-    p.setBrush(QColor(38, 38, 40))
-    p.setPen(QPen(QColor(255, 230, 120) if selected else QColor(70, 70, 75), 2 if selected else 1))
+            rect = QRectF(x * scale - pin_w / 2, (y + dy) * scale, pin_w, lead * scale)
+        p.setBrush(QColor(175, 178, 182))
+        p.drawRect(rect)
+        if pin_w >= 2.5:
+            p.setBrush(QColor(225, 228, 232))
+            p.drawRect(rect.adjusted(pin_w * 0.3, pin_w * 0.3, -pin_w * 0.3, -pin_w * 0.3) if side in "tb" else rect.adjusted(0, pin_w * 0.3, 0, -pin_w * 0.3))
+    grad = QLinearGradient(body.topLeft(), body.bottomRight())   # moulded epoxy: a soft sheen across the top
+    grad.setColorAt(0.0, QColor(58, 58, 62))
+    grad.setColorAt(0.45, QColor(36, 36, 39))
+    grad.setColorAt(1.0, QColor(26, 26, 28))
+    p.setBrush(grad)
+    p.setPen(QPen(QColor(255, 230, 120) if selected else QColor(16, 16, 18), 2 if selected else 1))
     p.drawRoundedRect(body, 0.6 * scale, 0.6 * scale)
+    if package.startswith(("DIP", "SOJ")) and h > 12 and scale > 1.5:   # the mould's ejector marks near the ends
+        for yy in (-h / 2 + 4.5, h / 2 - 4.5):
+            g2 = QRadialGradient(QPointF(0, yy * scale), 1.6 * scale)
+            g2.setColorAt(0, QColor(22, 22, 24))
+            g2.setColorAt(1, QColor(44, 44, 48))
+            p.setBrush(g2)
+            p.drawEllipse(QPointF(0, yy * scale), 1.5 * scale, 1.5 * scale)
+    if package.startswith("PGA"):                       # a PGA shows its pin grid faintly through the top
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(110, 100, 60))
+        r = max(0.6, 0.35 * scale)
+        for x, y, _ in pins:
+            p.drawEllipse(QPointF(x * scale, y * scale), r, r)
+        p.setBrush(QColor(38, 38, 40, 225))
+        inner = body.adjusted(body.width() * 0.22, body.height() * 0.22, -body.width() * 0.22, -body.height() * 0.22)
+        p.drawRoundedRect(inner, 0.6 * scale, 0.6 * scale)
     p.setPen(Qt.PenStyle.NoPen)                         # pin 1: a dimple (a notch on DIPs)
     p.setBrush(QColor(90, 90, 95))
     if pins:
@@ -109,7 +159,7 @@ def draw(p: QPainter, package: str, cx: float, cy: float, scale: float, rot: int
     p.restore()
     if name and scale > 1.2:                            # text stays upright whatever the rotation
         p.save()
-        p.setPen(QColor(235, 235, 235))
+        p.setPen(QColor(205, 205, 200))                 # markings: printed pale grey, like the real parts
         f = QFont("monospace")
         f.setPixelSize(max(7, int(2.6 * scale)))
         f.setBold(True)

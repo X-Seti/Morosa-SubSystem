@@ -1,26 +1,18 @@
-#this belongs in apps/board/chips/gayle.py - Version: 1
-# X-Seti - December 24 2026 - Morosa - Gayle: address decoding, IDE and PCMCIA.
+#this belongs in apps/board/chips/gayle.py - Version: 2
+# X-Seti - December 24 2026 - Morosa - Gayle: IDE, PCMCIA and glue (A600, A1200).
 
-##Methods list -
-# activity
-# registers
+from apps.board.chips import amiga_common as ac
 
 CHIP = {
-    "id": "gayle", "name": "Gayle", "part": "391424-01", "maker": "Commodore",
-    "package": "PLCC-84", "role": "IDE, PCMCIA, glue",
-    "about": "The receptionist. Gayle decodes addresses (which chip answers which address), runs the IDE "
-             "hard disk port and the PCMCIA card slot, and reports their interrupts.",
-    "code": "apps/hardware/gary.py (Gayle), ide.py",
+    "id": 'gayle',
+    "name": 'Gayle',
+    "part": '391424-01',
+    "maker": 'Commodore',
+    "package": 'PLCC-84',
+    "role": 'IDE, PCMCIA, glue',
+    "about": 'The receptionist of the A600 and A1200. Gayle decodes addresses (which chip answers which address), runs the IDE hard disk port and the PCMCIA card slot, and reports their interrupts.',
+    "code": 'apps/hardware/gary.py (Gayle), ide.py',
 }
 
-
-def activity(m) -> float:  #vers 1
-    return m.load_now.get("HD", 0.0) if hasattr(m, "load_now") else 0.0
-
-
-def registers(m) -> list:  #vers 1
-    g = m.gayle
-    if g is None:
-        return [("Gayle", "not in this machine")]
-    return [("ID", f"{g.gid:02X}"), ("Interrupt bits", f"{g.irqreg:02X}" if hasattr(g, "irqreg") else "-"),
-            ("Enabled", f"{g.inten:02X}" if hasattr(g, "inten") else "-")]
+activity = lambda m: ac.load(m, 'HD')
+registers = lambda m: [('Gayle', 'not in this machine')] if m.gayle is None else [('ID', f'{m.gayle.gid:02X}'), ('Interrupt bits', f'{getattr(m.gayle, "irqreg", 0):02X}'), ('Enabled', f'{getattr(m.gayle, "inten", 0):02X}')]

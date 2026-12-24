@@ -1,4 +1,4 @@
-#this belongs in apps/gui/board_view.py - Version: 2
+#this belongs in apps/gui/board_view.py - Version: 3
 # X-Seti - December 24 2026 - Morosa - Board view: the running machine's chips on its board, lit by their work.
 
 """
@@ -42,6 +42,7 @@ from apps.methods.config import CONFIG
 LAYOUTS = CONFIG.parent / "boards"                # edited layouts, one JSON file per board
 
 PCB = QColor(24, 92, 52)
+KEY_H = 26                                          # pixels under the board for its name and the bus key
 PCB_EDGE = QColor(14, 60, 32)
 
 
@@ -54,8 +55,8 @@ def board_for(preset: str):  #vers 2
             b = copy.deepcopy(b)
             b["file"] = info.name
             saved = load_layout(info.name)
-            if saved:
-                b["chips"] = [(k, c, *saved.get(k, (x, y, r)), lab) for k, c, x, y, r, lab in b["chips"]]
+            b["chips"] = [(k, c, *saved.get(k, (x, y, r)), lab, rest[0] if rest else {})
+                          for k, c, x, y, r, lab, *rest in b["chips"]]
             return b
     return None
 
@@ -68,11 +69,16 @@ def load_layout(name: str) -> dict:  #vers 1
         return {}
 
 
+def chip_info(entry) -> dict:  #vers 1
+    """A placed chip's details: its chip file's CHIP with the board's own part / package over it."""
+    return {**chip(entry[1]).CHIP, **entry[6]}
+
+
 def save_layout(board: dict) -> str:  #vers 1
     """Keep the board's current chip positions; returns the file written."""
     LAYOUTS.mkdir(parents=True, exist_ok=True)
     path = LAYOUTS / f"{board['file']}.json"
-    path.write_text(json.dumps({"board": board["name"], "chips": {k: [x, y, r] for k, _, x, y, r, _ in board["chips"]}}, indent=1))
+    path.write_text(json.dumps({"board": board["name"], "chips": {k: [x, y, r] for k, _, x, y, r, *_ in board["chips"]}}, indent=1))
     return str(path)
 
 
@@ -105,8 +111,8 @@ class BoardCanvas(QWidget):
 
     def _layout(self):  #vers 1
         bw, bh = self.b["size"]
-        s = min((self.width() - 20) / bw, (self.height() - 20) / bh)
-        ox, oy = (self.width() - bw * s) / 2, (self.height() - bh * s) / 2
+        s = min((self.width() - 20) / bw, (self.height() - 20 - KEY_H) / bh)   # the key goes under the board
+        ox, oy = (self.width() - bw * s) / 2, (self.height() - KEY_H - bh * s) / 2
         return s, ox, oy
 
     def paintEvent(self, e) -> None:  #vers 1
@@ -138,9 +144,21 @@ class BoardCanvas(QWidget):
                 p.setPen(pen)
                 p.setBrush(Qt.BrushStyle.NoBrush)
                 p.drawPath(path)
+        p.setPen(QPen(QColor(120, 130, 120), 1))           # connectors, slots and ports
+        f = QFont("sans")
+        f.setPixelSize(max(8, int(2.4 * s)))
+        p.setFont(f)
+        for label, x, y, w, h in self.b.get("connectors", ()):
+            r = QRectF(ox + x * s, oy + y * s, w * s, h * s)
+            p.setBrush(QColor(52, 56, 52))
+            p.setPen(QPen(QColor(120, 130, 120), 1))
+            p.drawRect(r)
+            p.setPen(QColor(170, 185, 170))
+            p.drawText(r, Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextWordWrap, label)
         self.boxes = {}
-        for key, cid, x, y, rot, label in self.b["chips"]:
-            c = chip(cid).CHIP
+        for entry in self.b["chips"]:
+            key, cid, x, y, rot, label = entry[:6]
+            c = chip_info(entry)
             cx, cy = at[key]
             box = packages.draw(p, c["package"], cx, cy, s, rot, label or c["name"],
                                 c["part"], self.glow[key], key == self.sel)
@@ -149,17 +167,21 @@ class BoardCanvas(QWidget):
         f = QFont("sans")
         f.setPixelSize(12)
         p.setFont(f)
-        p.drawText(QRectF(ox + 8, oy + bh * s - 22, bw * s - 16, 18), Qt.AlignmentFlag.AlignLeft,
-                   f"{self.b['name']}  ·  {self.b.get('note', '')}")
-        y = oy + 8                                      # key to the buses
-        for name, colour, _ in self.b["buses"]:
+        f.setPixelSize(12)
+        p.setFont(f)
+        y = oy + bh * s + 8                             # under the board: its name, then the key to the buses
+        p.drawText(QRectF(ox, y, bw * s, 16), Qt.AlignmentFlag.AlignLeft, f"{self.b['name']}  ·  {self.b.get('note', '')}")
+        x = ox + bw * s
+        f.setPixelSize(11)
+        p.setFont(f)
+        for name, colour, _ in reversed(self.b["buses"]):
+            label = name.split(":")[0]
+            tw = p.fontMetrics().horizontalAdvance(label)
+            x -= tw + 34
             p.setPen(QPen(QColor(colour), 3))
-            p.drawLine(QPointF(ox + bw * s - 250, y + 7), QPointF(ox + bw * s - 228, y + 7))
+            p.drawLine(QPointF(x, y + 8), QPointF(x + 22, y + 8))
             p.setPen(QColor(220, 230, 220))
-            f.setPixelSize(10)
-            p.setFont(f)
-            p.drawText(QRectF(ox + bw * s - 222, y, 220, 14), Qt.AlignmentFlag.AlignLeft, name.split(":")[0])
-            y += 15
+            p.drawText(QRectF(x + 26, y, tw + 4, 16), Qt.AlignmentFlag.AlignLeft, label)
         p.end()
 
     def chip_at(self, pos):  #vers 1
@@ -174,12 +196,12 @@ class BoardCanvas(QWidget):
 
     def _place(self, key, x=None, y=None, turn=0):  #vers 1
         chips = self.b["chips"]
-        for i, (k, c, cx, cy, r, lab) in enumerate(chips):
+        for i, (k, c, cx, cy, r, lab, opts) in enumerate(chips):
             if k == key:
                 bw, bh = self.b["size"]
                 nx = cx if x is None else max(0.0, min(bw, round(x * 2) / 2))
                 ny = cy if y is None else max(0.0, min(bh, round(y * 2) / 2))
-                chips[i] = (k, c, nx, ny, (r + turn) % 360, lab)
+                chips[i] = (k, c, nx, ny, (r + turn) % 360, lab, opts)
                 self.changed = True
                 self.update()
                 return
@@ -215,8 +237,7 @@ class BoardCanvas(QWidget):
         key = self.chip_at(e.position())
         self.setCursor((Qt.CursorShape.OpenHandCursor if self.editing else Qt.CursorShape.PointingHandCursor) if key else Qt.CursorShape.ArrowCursor)
         if key:
-            cid = dict((k, c) for k, c, *_ in self.b["chips"])[key]
-            c = chip(cid).CHIP
+            c = chip_info(next(e for e in self.b["chips"] if e[0] == key))
             self.setToolTip(f"{c['name']} - {c['role']} ({c['package']})")
 
 
@@ -291,13 +312,13 @@ class BoardWindow(QWidget):
 
     def select(self, key: str) -> None:  #vers 1
         self.key = key
-        cid = dict((k, c) for k, c, *_ in self.b["chips"])[key]
-        c = chip(cid).CHIP
+        c = chip_info(next(e for e in self.b["chips"] if e[0] == key))
         self.icon.setPixmap(packages.icon(c["package"], "", 64))
         self.head.setText(f"<b style='font-size:15px'>{html.escape(c['name'])}</b> &nbsp; {html.escape(c['role'])}<br>"
                           f"{html.escape(c['part'])}{' · ' + html.escape(c['maker']) if c['maker'] else ''}<br>"
                           f"{html.escape(c['package'])}")
-        self.about.setText(f"{html.escape(c['about'])}<br><br><i>Emulated in {html.escape(c['code'])}</i>")
+        check = "<br><br><b style='color:#c06000'>To check:</b> this chip's part number or package on this board is not yet confirmed." if c.get("check") else ""
+        self.about.setText(f"{html.escape(c['about'])}<br><br><i>Emulated in {html.escape(c['code'])}</i>{check}")
         self._refresh()
 
     def _refresh(self) -> None:  #vers 2
