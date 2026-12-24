@@ -35,3 +35,16 @@ Tests: `python3 -m unittest discover -s tests` (set `MOROSA_SLOW_TESTS=1` to als
 
 For the faster m68k CPU core (with a JIT), also install Rust and run `python3 build_m68k.py`; then
 `morosa-run --cpu-core m68k PROGRAM` uses it. Musashi stays the default.
+
+## Board view
+
+See the machine's chips on its board while it runs: Ctrl+F11 in a machine window, or
+
+    morosa-run --board              # browse every board without starting a machine
+    morosa-run --board A500         # open one board
+    morosa-run --board game.adf     # boot a disk with its board beside it
+
+Every Amiga has a template (its chips in their packages, slots, ports and buses; drag to rearrange). Real
+boards come from KiCad files: the Amiga 2000 rev 6.2 ships with Morosa (rhaamo/kicad-amiga2000, CC0), every
+trace, pour and part, with live logic levels on the lines Morosa knows. Add your own with
+`"kicad_boards": {"A500+": "/path/to/board.kicad_pcb"}` in ~/.config/Morosa/morosa.json.

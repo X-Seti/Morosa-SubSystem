@@ -118,8 +118,8 @@ class BoardCanvas(QWidget):
         self.setMinimumSize(560, 380)
         self.setMouseTracking(True)
 
-    def tick(self) -> None:  #vers 1
-        for key, cid, *_ in self.b["chips"]:
+    def tick(self) -> None:  #vers 2
+        for key, cid, *_ in self.b["chips"] if self.m is not None else ():
             try:
                 v = float(chip(cid).activity(self.m))
             except Exception:
@@ -346,10 +346,13 @@ class BoardWindow(QWidget):
         if not self.key:
             return
         cid = dict((k, c) for k, c, *_ in self.b["chips"])[self.key]
-        try:
-            rows = chip(cid).registers(self.m)
-        except Exception as e:                         # a register that can't be read just now
-            rows = [("", f"({e})")]
+        if self.m is None:
+            rows = [("", "No machine running: its registers show when one is (morosa-run --board DISK, or Ctrl+F11 in a machine window).")]
+        else:
+            try:
+                rows = chip(cid).registers(self.m)
+            except Exception as e:                     # a register that can't be read just now
+                rows = [("", f"({e})")]
         busy = self.canvas.glow.get(self.key, 0.0)
         bar = "█" * round(busy * 20) + "·" * (20 - round(busy * 20))
         out = [f"<tr><td><b>Working</b></td><td><span style='color:#ff8c28'>{bar}</span> {busy * 100:3.0f}%</td></tr>"]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-#this belongs in root /morosa-run - Version: 8
+#this belongs in root /morosa-run - Version: 9
 # X-Seti - December 22 2026 - Morosa - Run one Amiga program on the Linux desktop.
 
 """
@@ -35,6 +35,8 @@ a tool like SysInfo) gets one resizable window, with F11 or Alt+Enter for full s
                                         (--unit N works on DFN: instead of DF0:)
   morosa-run --pause | --reset | --close    pause / resume, reset or close the running machine
   morosa-run --show-fps on|off|toggle   the FPS counter in the running machine's window
+  morosa-run --board [A500]               the board browser: every Amiga board, the real ones trace by trace
+  morosa-run --board DISK                 boot DISK with its board open beside it (live signals, glowing chips)
   morosa-run --status-json              every running machine as JSON (for the desktop widget)
                                         (--pid N picks the machine when several run; the newest otherwise)
 
@@ -115,6 +117,12 @@ def parse(argv: list) -> dict:  #vers 5
             opts["action"] = a[2:]
         elif a in ("--install", "--uninstall", "--binfmt"):
             opts["action"] = a[2:]
+        elif a == "--board":                                # the board view: alone, or beside a machine
+            opts["board"] = True
+            nxt = argv[i + 1] if i + 1 < len(argv) else ""
+            if nxt and not nxt.startswith("-") and not os.path.exists(nxt) and not any(os.path.isfile(nxt + e) for e in MACHINE_ENDINGS):
+                i += 1
+                opts["board_name"] = nxt
         elif a == "--cpu-core" and i + 1 < len(argv):
             i += 1
             os.environ["MOROSA_CORE"] = argv[i].lower()      # musashi (default) or m68k (the JIT core)
@@ -353,6 +361,11 @@ def main(argv: list) -> int:  #vers 5
     opts = parse(argv)
     exe = os.path.realpath(__file__)
     tty = sys.stdout.isatty()
+    if opts.get("board") and not opts["program"]:          # morosa-run --board [A500]: the board browser alone
+        from apps.gui.board_browser import run as boards
+        return boards(opts.get("board_name", ""))
+    if opts.get("board"):
+        os.environ["MOROSA_BOARD"] = "1"                     # disk_boot opens the board beside the machine
     if opts["action"] == "help" or (opts["action"] == "run" and not opts["program"]):
         print(__doc__.strip())
         return 0 if opts["action"] == "help" else 2

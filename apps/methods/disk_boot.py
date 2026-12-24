@@ -196,6 +196,8 @@ def boot(path: str, profile_name: str = "", fps: bool = False, machine: str = ""
     w.setWindowTitle(f"{title} - Morosa {p['preset']} ({name})")
     w.show()
     w.start()
+    if os.environ.get("MOROSA_BOARD"):                     # morosa-run --board DISK: its board beside it
+        w.show_board()
     # Disk changes from outside (Dolphin's Amiga menu, morosa-run --swap, the widget)
     from apps.methods.disk_control import DiskServer
     from PyQt6.QtCore import QTimer
