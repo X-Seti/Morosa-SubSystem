@@ -1,4 +1,4 @@
-#this belongs in apps/gui/pcb_view.py - Version: 1
+#this belongs in apps/gui/pcb_view.py - Version: 2
 # X-Seti - December 24 2026 - Morosa - The real board: a KiCad layout with every trace, pour and part, live.
 
 """
@@ -7,6 +7,7 @@ every pad and via, every part in its body, and the chips Morosa emulates glowing
 Wheel zooms at the pointer, dragging moves the board. Click a part for its page (a chip's live registers,
 or what a resistor, capacitor or logic chip is and what each of its pins joins); click a pad to light
 its whole net, every trace and pin of that signal. Find takes a reference (U200) or a net name (D3, _AS).
+Live signals colours the traces Morosa knows a level for: red high, blue low (apps/board/signals.py).
 """
 
 ##Methods list -
@@ -35,7 +36,7 @@ from PyQt6.QtGui import QColor, QImage, QPainter, QPen
 from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QScrollArea, QSplitter,
                              QVBoxLayout, QWidget)
 
-from apps.board import kicad, packages, parts, pcb_render
+from apps.board import kicad, packages, parts, pcb_render, signals
 from apps.board.chips import chip
 
 CACHE_MAX = 9.0                                     # px per mm the cached picture is drawn at, at most
@@ -71,6 +72,12 @@ class PcbCanvas(QWidget):
         self.chip_refs = {fp["ref"]: pcb_render.chip_for(fp["value"]) for fp in board["footprints"] if pcb_render.chip_for(fp["value"])}
         self.pads = [(pd["x"], pd["y"], max(pd["w"], pd["h"]) / 2, fp["ref"], pd["num"], pd["net"])
                      for fp in board["footprints"] for pd in fp["pads"]]
+        self.net_tracks = {}
+        for (a, c, w, lay, net) in board["tracks"]:
+            self.net_tracks.setdefault(net, []).append((a, c, w, lay))
+        power = {n for n, name in board["nets"].items() if name.upper().lstrip("/") in ("GND", "+5V", "+12V", "-12V", "-5V", "VCC")}
+        self.power = power
+        self.live, self.levels = True, {}
         self.redraw = QTimer(self)
         self.redraw.setSingleShot(True)
         self.redraw.timeout.connect(self._render)
@@ -113,9 +120,14 @@ class PcbCanvas(QWidget):
         self.lit = frozenset(nets)
         self._render()
 
-    def tick(self) -> None:  #vers 1
+    def tick(self) -> None:  #vers 2
         if self.m is None:
             return
+        if self.live:
+            try:
+                self.levels = {n: v for n, v in signals.levels(self.b, self.m).items() if n not in self.power}
+            except Exception:
+                self.levels = {}
         for ref, cid in self.chip_refs.items():
             try:
                 v = float(chip(cid).activity(self.m))
@@ -133,6 +145,22 @@ class PcbCanvas(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, self.zoom < self.cache_scale)
         p.drawImage(QRectF(self.ox, self.oy, (x1 - x0) * self.zoom, (y1 - y0) * self.zoom), self.cache)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self.live and self.levels:                   # live logic levels: red high, blue low
+            x0, y0, _, _ = self.b["box"]
+            for net, lv in self.levels.items():
+                if net in self.lit:
+                    continue
+                col = QColor(255, 70, 50, 230) if lv else QColor(50, 120, 255, 230)
+                for a, c, w, lay in self.net_tracks.get(net, ()):
+                    if lay not in self.layers:
+                        continue
+                    pen = QPen(col, max(1.4, w * self.zoom))
+                    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+                    p.setPen(pen)
+                    p.drawLine(self.to_px(*a), self.to_px(*c))
+            p.setPen(QColor(230, 230, 230))
+            p.drawText(QRectF(10, self.height() - 22, 400, 18), Qt.AlignmentFlag.AlignLeft,
+                       f"Live signals: red high, blue low ({len(self.levels)} lines)")
         for ref, g in self.glow.items():                # working chips: a warm glow over their bodies
             if g < 0.03 or ref not in self.boxes:
                 continue
@@ -236,6 +264,11 @@ class PcbWindow(QWidget):
             cb.setChecked(True)
             cb.toggled.connect(lambda on, n=name: self._layer(n, on))
             lay.addWidget(cb)
+        live = QCheckBox("Live signals")
+        live.setChecked(True)
+        live.setToolTip("Colour the lines whose level Morosa knows: red high, blue low")
+        live.toggled.connect(lambda on: setattr(self.canvas, "live", on) or self.canvas.update())
+        lay.addWidget(live)
         lay.addStretch(1)
         sl.addLayout(lay)
         self.icon = QLabel()
@@ -280,11 +313,14 @@ class PcbWindow(QWidget):
                            "double click fits the board.")
         self.table.setText("")
 
-    def _pins(self, fp) -> str:  #vers 1
+    def _pins(self, fp) -> str:  #vers 2
         rows = []
+        lv = self.canvas.levels if self.canvas.live else {}
         for pd in sorted(fp["pads"], key=lambda q: (len(q["num"]), q["num"])):
             net = self.b["nets"].get(pd["net"], "")
-            rows.append(f"<tr><td>{html.escape(pd['num'])}&nbsp;</td><td>{html.escape(net or '(not connected)')}</td></tr>")
+            level = lv.get(pd["net"])
+            mark = "" if level is None else ("<span style='color:#e03020'><b>H</b></span>" if level else "<span style='color:#2060e0'><b>L</b></span>")
+            rows.append(f"<tr><td>{html.escape(pd['num'])}&nbsp;</td><td>{mark}&nbsp;</td><td>{html.escape(net or '(not connected)')}</td></tr>")
         return "<b>Pins</b><table style='font-family:monospace'>" + "".join(rows) + "</table>"
 
     def _page_part(self, ref: str) -> None:  #vers 1

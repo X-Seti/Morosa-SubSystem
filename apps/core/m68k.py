@@ -1,4 +1,4 @@
-#this belongs in apps/core/m68k.py - Version: 4
+#this belongs in apps/core/m68k.py - Version: 5
 # X-Seti - November 21 2026 - Morosa - Native 68k CPU via Musashi.
 
 """
@@ -36,14 +36,19 @@ class M68K:
         self.mod, self.core_name = mod, "m68k" if mod.__name__.endswith("m68k_ext") else "musashi"
         self.core = mod.Core(model, bus.ram, self._read, self._write)
 
-    def _read(self, a: int, size: int) -> int:  #vers 1
+    last = None                                     # (address, size, value, write) of the last chip access, for the board view
+
+    def _read(self, a: int, size: int) -> int:  #vers 2
         """Hooked read; unmapped space returns the bus open value."""
         try:
-            return self.bus._hook(a, False)(a, size) & SIZES[size]
+            v = self.bus._hook(a, False)(a, size) & SIZES[size]
         except BusError:
-            return self.bus.open_value & SIZES[size]
+            v = self.bus.open_value & SIZES[size]
+        self.last = (a, size, v, False)
+        return v
 
-    def _write(self, a: int, size: int, v: int) -> None:  #vers 1
+    def _write(self, a: int, size: int, v: int) -> None:  #vers 2
+        self.last = (a, size, v, True)
         try:
             self.bus._hook(a, True)(a, size, v)
         except BusError:
