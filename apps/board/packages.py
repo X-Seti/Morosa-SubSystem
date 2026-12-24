@@ -1,4 +1,4 @@
-#this belongs in apps/board/packages.py - Version: 6
+#this belongs in apps/board/packages.py - Version: 7
 # X-Seti - December 24 2026 - Morosa - Chip packages drawn to scale, and chip icons drawn from them.
 
 """
@@ -45,6 +45,7 @@ def geometry(package: str):  #vers 1
     """(body width, body height, pins, lead) in mm for 'DIP-40', 'PLCC-84', 'QFP-100', 'SOJ-40'.
     pins is a list of (x, y, side) in pin-number order, measured from the body's centre; side is
     'l', 'r', 't' or 'b'. Pin 1 is first. Unrotated, DIPs and SOJs stand upright (pins left and right)."""
+    package, _, rows = package.partition("@")      # "DIP-24@7.62": the board's own row spacing, in mm
     kind, _, n = package.partition("-")
     n = int(n or 0)
     kind = "QFP" if kind == "PQFP" else kind
@@ -66,6 +67,9 @@ def geometry(package: str):  #vers 1
         half, pitch = n // 2, 2.54 if kind == "DIP" else 1.27
         h = half * pitch + (1.5 if kind == "DIP" else 1.2)
         w = (20.3 if n >= 64 else 13.7 if n >= 24 else 6.4) if kind == "DIP" else 10.2   # 900, 600, 300 mil rows
+        if rows and kind == "DIP":                  # the board says how far apart the rows are
+            sp = float(rows)
+            w = 6.4 if sp < 10 else 13.7 if sp < 18 else 20.3
         top = -(half - 1) * pitch / 2
         pins = [(-w / 2, top + i * pitch, "l") for i in range(half)]                 # down the left
         pins += [(w / 2, top + (half - 1 - i) * pitch, "r") for i in range(half)]    # up the right

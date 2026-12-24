@@ -1,4 +1,4 @@
-#this belongs in apps/board/pcb_render.py - Version: 5
+#this belongs in apps/board/pcb_render.py - Version: 6
 # X-Seti - December 24 2026 - Morosa - Paint a KiCad board as it looks: mask, copper, pours, pads, vias, silk, chips.
 
 """
@@ -119,13 +119,15 @@ def chip_for(value: str):  #vers 1
 
 
 def _package_for(fp) -> str:
-    """A package name from a footprint's pads: DIP-n for two rows of through-hole pads, PLCC-n for four."""
+    """A package name from a footprint's pads: DIP-n (with its row spacing) for two rows of through-hole
+    pads, PLCC-n for four."""
     th = [p for p in fp["pads"] if p["kind"] == "thru_hole"]
     n = len(fp["pads"])
     xs = sorted({round(p["x"], 1) for p in fp["pads"]})
     ys = sorted({round(p["y"], 1) for p in fp["pads"]})
     if th and len(th) == n and (len(xs) == 2 or len(ys) == 2):
-        return f"DIP-{n}"
+        rows = (xs[-1] - xs[0]) if len(xs) == 2 else (ys[-1] - ys[0])
+        return f"DIP-{n}@{rows:.2f}"
     if n in (44, 52, 68, 84) and len(xs) > 4 and len(ys) > 4:
         return f"PLCC-{n}"
     return f"DIP-{n}"
@@ -277,11 +279,23 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
                 c = classes.get(pd["net"])
                 if not c or c[0] not in colours:
                     continue
+                if pd["kind"] == "smd" and not any(l.startswith((near, "*.")) for l in pd["layers"]):
+                    continue
                 col = QColor(c[1])
-                p.setPen(QPen(col if c[0] != "Ground" else QColor(10, 10, 10), max(1.2, 0.35 * scale)))
+                p.setPen(QPen(col if c[0] != "Ground" else QColor(10, 10, 10), max(1.0, 0.22 * scale)))
                 p.setBrush(Qt.BrushStyle.NoBrush)
-                r = max(pd["w"], pd["h"]) * scale * 0.62
-                p.drawEllipse(T(pd["x"], pd["y"]), r, r)
+                m = 0.18 * scale                    # a thin outline just round the pad, in its own shape
+                w, h = pd["w"] * scale + 2 * m, pd["h"] * scale + 2 * m
+                p.save()
+                p.translate(T(pd["x"], pd["y"]))
+                p.rotate(-pd["rot"])
+                if pd["shape"] == "circle" or (pd["shape"] == "oval" and abs(w - h) < 0.01):
+                    p.drawEllipse(QPointF(0, 0), w / 2, h / 2)
+                elif pd["shape"] in ("oval", "roundrect"):
+                    p.drawRoundedRect(QRectF(-w / 2, -h / 2, w, h), min(w, h) / 2, min(w, h) / 2)
+                else:
+                    p.drawRect(QRectF(-w / 2, -h / 2, w, h))
+                p.restore()
         p.setPen(Qt.PenStyle.NoPen)
     for (at, size, drill, net) in b["vias"]:
         c = T(*at)
@@ -319,8 +333,8 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
                     cid = "cia_b"
             info = chip(cid).CHIP
             pkg = _package_for(fp)
-            if pkg.split("-")[0] != info["package"].split("-")[0] or pkg != info["package"]:
-                pkg = pkg if pkg.startswith(("DIP", "PLCC")) else info["package"]
+            if not pkg.startswith(("DIP", "PLCC")):
+                pkg = info["package"]
             xs = [pd["x"] for pd in fp["pads"]]
             ys = [pd["y"] for pd in fp["pads"]]
             cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2

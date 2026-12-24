@@ -1,4 +1,4 @@
-#this belongs in apps/board/parts.py - Version: 4
+#this belongs in apps/board/parts.py - Version: 5
 # X-Seti - December 24 2026 - Morosa - The board's other parts: logic chips, resistors, capacitors, diodes,
 # crystals, transistors, connectors, ferrites, resistor packs and the battery, drawn on their footprints.
 
@@ -22,6 +22,7 @@ from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter,
 
 from apps.board import packages
 
+SLEEVES = (QColor(28, 28, 32), QColor(28, 28, 32), QColor(26, 46, 108), QColor(22, 86, 70))   # electrolytic sleeves
 BAND = [QColor(20, 20, 20), QColor(120, 70, 30), QColor(210, 30, 30), QColor(240, 130, 20), QColor(240, 220, 30),
         QColor(40, 160, 60), QColor(40, 80, 220), QColor(140, 60, 190), QColor(130, 130, 130), QColor(245, 245, 245)]
 GOLD = QColor(200, 160, 50)
@@ -260,11 +261,11 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
         elif k == "C":
             p.setBrush(QColor(176, 140, 92))
             p.drawRect(inner)
-        elif k == "D":
+        elif k == "D":                              # SOD / SMA diode: black body, a pale cathode band
             p.setBrush(QColor(30, 30, 32))
             p.drawRect(inner)
-            p.setBrush(SILVER)
-            p.drawRect(QRectF(inner.left(), -bw / 2, inner.width() * 0.18, bw))
+            p.setBrush(QColor(200, 200, 205))
+            p.drawRect(QRectF(inner.left() + inner.width() * 0.06, -bw / 2, inner.width() * 0.16, bw))
         else:
             p.setBrush(QColor(60, 62, 66))
             p.drawRect(inner)
@@ -302,7 +303,7 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
             p.setBrush(QColor(210, 110, 40, 230) if glass else QColor(30, 30, 32))
             body = QRectF(-bl / 2, -bw / 2, bl, bw)
             p.drawRoundedRect(body, bw / 3, bw / 3)
-            p.setBrush(QColor(20, 20, 20) if glass else SILVER)
+            p.setBrush(QColor(20, 20, 20) if glass else QColor(205, 205, 210))
             p.drawRect(QRectF(-bl / 2 + bl * 0.08, -bw / 2, bl * 0.12, bw))    # pin 1 is the cathode (K)
             box = body
         elif k == "FB" or k == "L":                 # ferrite bead: a grey sleeve on the wire
@@ -333,18 +334,22 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
             elif polar:                             # radial electrolytic can, seen from above: sleeve, vent, minus stripe
                 dia = re.search(r"_D([\d.]+)mm", fp.get("lib", ""))   # the footprint says how big the can is
                 r = (float(dia.group(1)) / 2 if dia else min(max(dist * 1.0, 2.5), 6.5)) * scale
-                g = QRadialGradient(QPointF(-r * 0.3, -r * 0.3), r * 1.4)
-                g.setColorAt(0, QColor(60, 90, 170))
-                g.setColorAt(1, QColor(20, 35, 90))
-                p.setPen(QPen(QColor(15, 25, 60), 1))
-                p.setBrush(g)
+                sleeve = SLEEVES[sum(map(ord, fp["ref"])) % len(SLEEVES)]   # black, navy or green, like real boards
+                p.setPen(QPen(QColor(12, 12, 14), 1))
+                p.setBrush(sleeve)
                 p.drawEllipse(QPointF(0, 0), r, r)
-                p.setPen(QPen(QColor(200, 200, 210), max(0.8, 0.25 * scale)))
-                p.drawLine(QPointF(-r * 0.5, 0), QPointF(r * 0.5, 0))
-                p.drawLine(QPointF(0, -r * 0.5), QPointF(0, r * 0.5))
-                p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(200, 200, 215, 200))
-                p.drawChord(QRectF(-r, -r, 2 * r, 2 * r), 60 * 16, 60 * 16)   # the minus stripe
+                p.setPen(Qt.PenStyle.NoPen)         # the minus stripe down the sleeve, on the side of pin 2
+                p.setBrush(QColor(170, 170, 178) if sleeve.lightness() < 60 else QColor(220, 220, 225))
+                p.drawPie(QRectF(-r, -r, 2 * r, 2 * r), 150 * 16, 60 * 16)
+                top = r * 0.80                      # the aluminium top with its pressure vent
+                g = QRadialGradient(QPointF(-top * 0.35, -top * 0.35), top * 1.5)
+                g.setColorAt(0, QColor(236, 236, 240))
+                g.setColorAt(1, QColor(150, 152, 160))
+                p.setBrush(g)
+                p.drawEllipse(QPointF(0, 0), top, top)
+                p.setPen(QPen(QColor(110, 112, 120), max(0.8, 0.22 * scale)))
+                p.drawLine(QPointF(-top * 0.55, 0), QPointF(top * 0.55, 0))
+                p.drawLine(QPointF(0, -top * 0.55), QPointF(0, top * 0.55))
                 box = QRectF(-r, -r, 2 * r, 2 * r)
             elif uf >= 0.05:                        # 0.1 uF and up: blue box
                 bl, bw = max(L * 1.1, 4.5 * scale), max(2.5, 2.6 * scale)
@@ -353,11 +358,15 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
                 box = QRectF(-bl / 2, -bw / 2, bl, bw)
                 p.drawRoundedRect(box, bw / 3, bw / 3)
             else:                                   # small ceramic disc
-                r = max(1.6, max(L * 0.55, 2.0 * scale) / 2)
+                bl = min(L + 0.8 * scale, 5.0 * scale)   # a disc standing on its legs: seen edge-on from above
+                bw = max(2.0, 1.4 * scale)
                 p.setPen(Qt.PenStyle.NoPen)
-                p.setBrush(QColor(205, 120, 40))
-                box = QRectF(-r * 1.25, -r * 0.65, r * 2.5, r * 1.3)
-                p.drawRoundedRect(box, r * 0.6, r * 0.6)
+                g = QLinearGradient(0, -bw / 2, 0, bw / 2)
+                g.setColorAt(0, QColor(222, 140, 60))
+                g.setColorAt(1, QColor(170, 92, 30))
+                p.setBrush(g)
+                box = QRectF(-bl / 2, -bw / 2, bl, bw)
+                p.drawRoundedRect(box, bw / 2, bw / 2)
         elif k == "Y":                              # watch crystal: a small silver can
             bl, bw = L * 1.2, max(2.0, 2.0 * scale)
             g = QLinearGradient(0, -bw / 2, 0, bw / 2)
@@ -413,6 +422,40 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
             _text(p, r, "Varta 3.6V", min(L, W) * 0.35, QColor(235, 235, 235))
         p.restore()
         return r
+    lib = fp.get("lib", "").upper()
+    if "TO-220" in lib or "TO220" in lib:           # TO-220: black body, its metal tab and screw hole behind
+        cx, cy = sum(xs) / n, sum(ys) / n
+        a = math.degrees(math.atan2(ys[-1] - ys[0], xs[-1] - xs[0]))
+        p.translate(T(cx, cy))
+        p.rotate(a)
+        w, d = 10.2 * scale, 4.6 * scale
+        g = QLinearGradient(0, -d * 2.4, 0, -d)
+        g.setColorAt(0, QColor(230, 230, 235))
+        g.setColorAt(1, QColor(160, 162, 170))
+        p.setPen(QPen(QColor(110, 110, 115), 1))
+        p.setBrush(g)
+        p.drawRect(QRectF(-w / 2, -d * 2.6, w, d * 1.7))   # the tab
+        p.setBrush(QColor(30, 30, 32))
+        p.drawEllipse(QPointF(0, -d * 1.9), 1.8 * scale, 1.8 * scale)
+        p.setBrush(QColor(30, 30, 33))
+        p.drawRect(QRectF(-w / 2, -d * 0.95, w, d))      # the body over the legs
+        _text(p, QRectF(-w / 2, -d * 0.95, w, d), v.split(" ")[0][:9], d * 0.32, QColor(215, 215, 210))
+        p.restore()
+        return QRectF(T(min(xs), min(ys)), T(max(xs), max(ys))).adjusted(-6 * scale, -6 * scale, 6 * scale, 6 * scale)
+    if (k in ("E", "EMI", "FL", "L") or "EMI" in lib) and n in (3, 4) and not all(q["kind"] == "smd" for q in pads):
+        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)   # three-terminal EMI filter: a flat ceramic body on its legs
+        horiz = x1 - x0 >= y1 - y0
+        r = QRectF(T(x0 - 0.9, y0 - 1.0), T(x1 + 0.9, y1 + 1.0)) if horiz else QRectF(T(x0 - 1.0, y0 - 0.9), T(x1 + 1.0, y1 + 0.9))
+        g = QLinearGradient(r.topLeft(), r.bottomLeft() if horiz else r.topRight())
+        g.setColorAt(0, QColor(150, 102, 56))
+        g.setColorAt(1, QColor(98, 62, 30))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(g)
+        p.drawRoundedRect(r, min(r.width(), r.height()) * 0.35, min(r.width(), r.height()) * 0.35)
+        if max(r.width(), r.height()) > 30:
+            _text(p, r, v.split(" ")[0][:6], min(r.width(), r.height()) * 0.55, QColor(235, 220, 190))
+        p.restore()
+        return r
     if k == "Q" or (k == "U" and n == 3):           # TO-92: a black D seen from above
         cx, cy = sum(xs) / n, sum(ys) / n
         c = T(cx, cy)
@@ -421,9 +464,15 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
         p.rotate(a)
         r = 2.4 * scale
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(28, 28, 30))
-        p.drawChord(QRectF(-r, -r * 0.9, 2 * r, 2 * r), 0, 180 * 16)
-        p.drawRect(QRectF(-r, r * 0.05, 2 * r, r * 0.25))
+        g = QLinearGradient(0, -r, 0, r * 0.3)
+        g.setColorAt(0, QColor(48, 48, 52))
+        g.setColorAt(1, QColor(22, 22, 24))
+        p.setBrush(g)
+        p.drawChord(QRectF(-r, -r * 0.9, 2 * r, 2 * r), 0, 180 * 16)   # the round back
+        p.setBrush(QColor(36, 36, 40))
+        p.drawRect(QRectF(-r, r * 0.05, 2 * r, r * 0.3))                # the flat face, where the type is printed
+        if r > 9:
+            _text(p, QRectF(-r, -r * 0.55, 2 * r, r * 0.6), v.split(" ")[0][:7], r * 0.32, QColor(200, 200, 196))
         p.restore()
         return QRectF(T(min(xs), min(ys)), T(max(xs), max(ys))).adjusted(-r, -r, r, r)
     if k in ("RP", "RPF", "RN"):                    # SIP resistor pack: a tall thin block along its pins
@@ -498,12 +547,10 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
         xs2, ys2 = sorted({round(x, 1) for x in xs}), sorted({round(y, 1) for y in ys})
         pin1 = next((q for q in pads if q["num"] == "1"), pads[0])
         if len(xs2) == 2 or len(ys2) == 2:
-            pkg = f"DIP-{n}"
             lying = (max(xs) - min(xs)) > (max(ys) - min(ys))
             rot = (270 if pin1["y"] > cy else 90) if lying else (180 if pin1["y"] > cy else 0)
-            wide = abs((xs2[-1] - xs2[0]) if not lying else (ys2[-1] - ys2[0])) > 10
-            if not wide and n >= 24:
-                pkg = f"DIP-{n}"
+            rows = (ys2[-1] - ys2[0]) if lying else (xs2[-1] - xs2[0])
+            pkg = f"DIP-{n}@{rows:.2f}"                # 0.3", 0.6" or 0.9" rows, as the board has them
         else:
             pkg, rot = f"PLCC-{n}", 0
         c = T(cx, cy)
