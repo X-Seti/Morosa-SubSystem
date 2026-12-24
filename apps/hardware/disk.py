@@ -1,4 +1,4 @@
-#this belongs in apps/hardware/disk.py - Version: 3
+#this belongs in apps/hardware/disk.py - Version: 4
 # X-Seti - November 17 2026 - Morosa - Morosa Paula Disk DMA.
 
 """
@@ -69,7 +69,9 @@ class DiskDMA:
             return False
         return True
 
-    def line(self) -> None:  #vers 3
+    moved = 0
+
+    def line(self) -> None:  #vers 4
         fl = self.drive()
         if fl is None:
             return
@@ -93,6 +95,7 @@ class DiskDMA:
             d = self.dmacon()
             if not (d & DMAEN and d & DSKEN):
                 continue
+            self.moved += 1                         # words moved: the FD light's load
             if self.wr:
                 self.out.append(self.chip_read(self.pt))
                 self.pt += 2

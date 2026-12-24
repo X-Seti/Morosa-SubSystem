@@ -1,4 +1,4 @@
-#this belongs in apps/gui/screen.py - Version: 27
+#this belongs in apps/gui/screen.py - Version: 28
 # X-Seti - November 17 2026 - Morosa - Morosa Machine Screen.
 
 """
@@ -80,7 +80,7 @@ class MachineScreen(QWidget):
     def __init__(self, machine, audio: bool = True, status: bool = True, joykeys: dict = None, trim: bool = False, snd_out: str = "qt", view: dict = None, parent=None):  #vers 10
         super().__init__(parent)
         self.m = machine
-        self.status, self.paused, self.hold = status, False, {}
+        self.status, self.paused, self.hold, self.loads = status, False, {}, {}
         self.trim, self.boxes = trim, []
         self.note, self.note_until = "", 0.0
         self.hud, self.settings = True, None
@@ -377,6 +377,9 @@ class MachineScreen(QWidget):
         if self.status:
             for k, v in self.m.activity().items():
                 self.hold[k] = 8 if v else max(0, self.hold.get(k, 0) - 1)
+            if hasattr(self.m, "load"):
+                for k, v in self.m.load().items():          # smoothed, so the lines don't flicker
+                    self.loads[k] = self.loads.get(k, 0.0) * 0.7 + v * 0.3
         if not draw:
             self._pump()
             if self._tick % 5 == 0:
@@ -500,7 +503,7 @@ class MachineScreen(QWidget):
         p.setPen(QColor(140, 255, 140))
         p.drawText(18, 14 + fm.ascent(), t)
 
-    def _paint_status(self, p) -> None:  #vers 3
+    def _paint_status(self, p) -> None:  #vers 4
         """CRT style on screen display, bottom right."""
         names = ("FD", "HD", "CD", "RAM", "CPU") + (("HostFS",) if getattr(self.m, "hostfs", False) else ())
         f = QFont("monospace", 9, QFont.Weight.Bold)
@@ -519,11 +522,12 @@ class MachineScreen(QWidget):
             lit = self.hold.get(n, 0) > 0
             p.setPen(QColor(140, 255, 140) if lit else QColor(35, 85, 35))
             p.drawText(cx, y + 4 + fm.ascent(), n)
-            if lit:
+            if lit:                                      # the red line: as long as the part is busy (". _ __ ___")
                 a = int(150 + 105 * math.sin(time.monotonic() * 14))
                 p.setPen(QPen(QColor(255, 30, 30, a), 2))
                 uy = y + 5 + fm.ascent() + 2
-                p.drawLine(cx, uy, cx + widths[i], uy)
+                load = self.loads.get(n, 1.0 if not hasattr(self.m, "load") else 0.0)
+                p.drawLine(cx, uy, cx + max(2, round(widths[i] * min(1.0, load))), uy)
             cx += widths[i]
             if i < len(names) - 1:
                 p.setPen(QColor(35, 85, 35))

@@ -1,4 +1,4 @@
-#this belongs in apps/hardware/amiga.py - Version: 33
+#this belongs in apps/hardware/amiga.py - Version: 34
 # X-Seti - November 17 2026 - Morosa - Morosa Amiga Hardware.
 
 """
@@ -54,6 +54,8 @@ Morosa Amiga hardware - CPU, memory map and the custom chips wired together as a
 # Amiga.reset
 # Amiga._run_cpu
 # Amiga.run_frame
+
+import math
 
 from apps.hardware.akiko import AKIKO_BASE, Akiko
 from apps.hardware.agnus import Agnus
@@ -130,6 +132,8 @@ class Amiga:
         self.act_hd = self.act_ram = self.act_hfs = 0
         self.hostfs = False
         self._act_last = (0, 0, 0, 0)
+        self.cpu_slices = self.cpu_busy = 0
+        self._load_last = None
         self.fast_base = MOBO_BASE if preset in MOBO_PRESETS else FAST_BASE
         from apps.hardware.hostfs import GuestMem
         self.guest_mem = GuestMem(self.bus, [(self.fast_base, self.fast.buf), (SLOW_BASE, self.slow.buf), (PROC_BASE, self.proc.buf)])
@@ -352,6 +356,26 @@ class Amiga:
         return {"FD": any(d.motor for d in self.drives), "HD": now[0] != last[0], "CD": now[2] != last[2],
                 "RAM": now[1] != last[1], "CPU": not self.cpu.stopped, "HostFS": now[3] != last[3]}
 
+    def load(self) -> dict:  #vers 1
+        """How hard each part worked since the last call, 0 to 1 (the status lights' red lines):
+        FD disk words moved against what DMA can move, HD transfers, CD sectors against a double-speed
+        drive, RAM expansion accesses (log scale), CPU share of the time not stopped, HostFS operations."""
+        from apps.hardware.cdimage import CDImage
+        now = (self.agnus.frames, self.agnus.disk.moved, self.act_hd, CDImage.reads,
+               self.act_ram + self.cpu.touches, self.cpu_slices, self.cpu_busy, self.act_hfs)
+        last, self._load_last = self._load_last or now, now
+        d = [a - b for a, b in zip(now, last)]
+        frames = max(1, d[0])
+        cap = lambda v: max(0.0, min(1.0, v))
+        fd = d[1] / (frames * 313 * 2)                   # 313 lines a frame, 2 words a line
+        motor = any(dr.motor for dr in self.drives)
+        return {"FD": cap(fd) if fd else (0.05 if motor else 0.0),
+                "HD": cap(d[2] / (frames * 16)),
+                "CD": cap(d[3] / (frames * 3)),          # 150 sectors a second (2x) is 3 a frame
+                "RAM": cap(math.log10(1 + d[4] / frames) / 4) if d[4] else 0.0,
+                "CPU": d[6] / d[5] if d[5] else 0.0,
+                "HostFS": cap(d[7] / (frames * 4))}
+
     def add_board(self, board) -> None:  #vers 3
         if hasattr(board, "attach"):
             board.attach(self.guest_mem)
@@ -526,10 +550,14 @@ class Amiga:
         self.cpu.reset(pc, sp)
         self.paula.intena = self.paula.intreq = 0
 
-    def _run_cpu(self, cycles: int) -> int:  #vers 1
+    def _run_cpu(self, cycles: int) -> int:  #vers 2
         """Re-assert the interrupt level first; Musashi clears it when taken."""
         self.cpu.irq_level = self.paula.level
-        return self.cpu.execute(cycles * self.ratio)
+        used = self.cpu.execute(cycles * self.ratio)
+        self.cpu_slices += 1
+        if not self.cpu.stopped:                     # still working at the end of its piece: the CPU light's load
+            self.cpu_busy += 1
+        return used
 
     def _extra_chip(self) -> None:  #vers 1
         """Chip RAM above 2 MB: extend the chip MemHeader once exec is up."""
