@@ -1,4 +1,4 @@
-#this belongs in apps/board/parts.py - Version: 2
+#this belongs in apps/board/parts.py - Version: 3
 # X-Seti - December 24 2026 - Morosa - The board's other parts: logic chips, resistors, capacitors, diodes,
 # crystals, transistors, connectors, ferrites, resistor packs and the battery, drawn on their footprints.
 
@@ -179,6 +179,10 @@ def _uf(value: str) -> float:
 def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, selected: bool = False):  #vers 1
     """Draw one footprint as its part. T(x, y) gives pixels. Returns its box (QRectF) or None."""
     k, v, pads = kind_of(fp["ref"]), fp["value"], fp["pads"]
+    if any(w in v.upper() for w in ("SIMM", "SOCKET", "SLOT", "HEADER")):
+        k = "CN"                                    # sockets and slots are connectors, whatever their reference
+    if v.startswith("PACKAGE_") or not v:           # a board that lost its part names: show the reference
+        v = fp["ref"]
     if not pads or k in ("H", "MH", "TP", "FID"):
         return None
     n = len(pads)
@@ -398,6 +402,20 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
     if (k == "U" or n >= 6) and all(q["kind"] == "smd" for q in pads) and n >= 6:
         p.restore()                                 # a surface-mount chip: body inside its pad rows, legs to the pads
         return smd_chip(p, fp, T, scale, v.split(" ")[0][:12], fp["ref"], glow, selected)
+    if n >= 3 and (len({round(x, 1) for x in xs}) == 1 or len({round(y, 1) for y in ys}) == 1) and k not in ("CN", "J", "P", "JP"):
+        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)   # one row of pins: a SIP module (the Vidiot hybrid)
+        horiz = x1 - x0 >= y1 - y0
+        depth = 4.5 if k == "HY" else 2.6
+        r = QRectF(T(x0 - 1.3, y0 - depth), T(x1 + 1.3, y1 + 1.0)) if horiz else QRectF(T(x0 - depth, y0 - 1.3), T(x1 + 1.0, y1 + 1.3))
+        g = QLinearGradient(r.topLeft(), r.bottomRight())
+        g.setColorAt(0, QColor(56, 56, 60))
+        g.setColorAt(1, QColor(28, 28, 30))
+        p.setPen(QPen(QColor(16, 16, 18), 1))
+        p.setBrush(g)
+        p.drawRoundedRect(r, 2, 2)
+        _text(p, r, v.split(" ")[0], min(r.height(), r.width()) * 0.5, QColor(205, 205, 200))
+        p.restore()
+        return r
     if k == "U" or n >= 6:                          # any other chip: a DIP (or PLCC) marked with its part number
         cx, cy = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
         xs2, ys2 = sorted({round(x, 1) for x in xs}), sorted({round(y, 1) for y in ys})
