@@ -1,10 +1,13 @@
-#this belongs in apps/gui/board_view.py - Version: 1
+#this belongs in apps/gui/board_view.py - Version: 2
 # X-Seti - December 24 2026 - Morosa - Board view: the running machine's chips on its board, lit by their work.
 
 """
 A window beside the machine: its motherboard with each chip drawn to scale in its package, the buses
 between them, and a glow on every chip as hard as it is working. Click a chip for what it does and
 its live registers. Ctrl+F11 in the machine window opens it.
+
+Edit layout: drag chips to move them (0.5 mm steps), R or a right click turns the chosen chip a
+quarter turn. Save keeps the layout in ~/.config/Morosa/boards/<board>.json, over the board file.
 """
 
 ##Methods list -
@@ -22,29 +25,55 @@ its live registers. Ctrl+F11 in the machine window opens it.
 ##functions -
 # board_for
 
+import copy
 import html
 import importlib
+import json
 import pkgutil
 
 from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer
 from PyQt6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import QHBoxLayout, QLabel, QScrollArea, QSplitter, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QScrollArea, QSplitter, QVBoxLayout, QWidget
 
 from apps.board import boards, packages
 from apps.board.chips import chip
+from apps.methods.config import CONFIG
+
+LAYOUTS = CONFIG.parent / "boards"                # edited layouts, one JSON file per board
 
 PCB = QColor(24, 92, 52)
 PCB_EDGE = QColor(14, 60, 32)
 
 
-def board_for(preset: str):  #vers 1
-    """The BOARD dict drawn for a machine preset, or None."""
+def board_for(preset: str):  #vers 2
+    """The BOARD dict drawn for a machine preset (with any saved layout over it), or None."""
     for info in pkgutil.iter_modules(boards.__path__):
         mod = importlib.import_module(f"apps.board.boards.{info.name}")
         b = getattr(mod, "BOARD", None)
         if b and preset in b.get("presets", ()):
+            b = copy.deepcopy(b)
+            b["file"] = info.name
+            saved = load_layout(info.name)
+            if saved:
+                b["chips"] = [(k, c, *saved.get(k, (x, y, r)), lab) for k, c, x, y, r, lab in b["chips"]]
             return b
     return None
+
+
+def load_layout(name: str) -> dict:  #vers 1
+    """{chip key: (x, y, rotation)} saved for a board, or {}."""
+    try:
+        return {k: tuple(v) for k, v in json.loads((LAYOUTS / f"{name}.json").read_text()).get("chips", {}).items()}
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
+def save_layout(board: dict) -> str:  #vers 1
+    """Keep the board's current chip positions; returns the file written."""
+    LAYOUTS.mkdir(parents=True, exist_ok=True)
+    path = LAYOUTS / f"{board['file']}.json"
+    path.write_text(json.dumps({"board": board["name"], "chips": {k: [x, y, r] for k, _, x, y, r, _ in board["chips"]}}, indent=1))
+    return str(path)
 
 
 class BoardCanvas(QWidget):
@@ -57,6 +86,10 @@ class BoardCanvas(QWidget):
         self.boxes = {}
         self.sel = None
         self.phase = 0.0
+        self.editing = False
+        self.drag = None                                # (key, grab offset x, y in mm)
+        self.changed = False
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setMinimumSize(560, 380)
         self.setMouseTracking(True)
 
@@ -135,16 +168,52 @@ class BoardCanvas(QWidget):
                 return key
         return None
 
-    def mousePressEvent(self, e) -> None:  #vers 1
+    def _mm(self, pos):  #vers 1
+        s, ox, oy = self._layout()
+        return (pos.x() - ox) / s, (pos.y() - oy) / s
+
+    def _place(self, key, x=None, y=None, turn=0):  #vers 1
+        chips = self.b["chips"]
+        for i, (k, c, cx, cy, r, lab) in enumerate(chips):
+            if k == key:
+                bw, bh = self.b["size"]
+                nx = cx if x is None else max(0.0, min(bw, round(x * 2) / 2))
+                ny = cy if y is None else max(0.0, min(bh, round(y * 2) / 2))
+                chips[i] = (k, c, nx, ny, (r + turn) % 360, lab)
+                self.changed = True
+                self.update()
+                return
+
+    def mousePressEvent(self, e) -> None:  #vers 2
         key = self.chip_at(e.position())
         if key:
             self.sel = key
             self.on_pick(key)
+            if self.editing and e.button() == Qt.MouseButton.RightButton:
+                self._place(key, turn=90)
+            elif self.editing:
+                mx, my = self._mm(e.position())
+                cx, cy = next((x, y) for k, _, x, y, *_ in self.b["chips"] if k == key)
+                self.drag = (key, mx - cx, my - cy)
             self.update()
 
-    def mouseMoveEvent(self, e) -> None:  #vers 1
+    def mouseReleaseEvent(self, e) -> None:  #vers 1
+        self.drag = None
+
+    def keyPressEvent(self, e) -> None:  #vers 1
+        if self.editing and self.sel and e.key() == Qt.Key.Key_R:
+            self._place(self.sel, turn=90)
+        else:
+            super().keyPressEvent(e)
+
+    def mouseMoveEvent(self, e) -> None:  #vers 2
+        if self.drag:
+            key, dx, dy = self.drag
+            mx, my = self._mm(e.position())
+            self._place(key, mx - dx, my - dy)
+            return
         key = self.chip_at(e.position())
-        self.setCursor(Qt.CursorShape.PointingHandCursor if key else Qt.CursorShape.ArrowCursor)
+        self.setCursor((Qt.CursorShape.OpenHandCursor if self.editing else Qt.CursorShape.PointingHandCursor) if key else Qt.CursorShape.ArrowCursor)
         if key:
             cid = dict((k, c) for k, c, *_ in self.b["chips"])[key]
             c = chip(cid).CHIP
@@ -177,6 +246,18 @@ class BoardWindow(QWidget):
         top.addWidget(self.icon)
         top.addWidget(self.head, 1)
         sl.addLayout(top)
+        tools = QHBoxLayout()
+        self.edit = QCheckBox("Edit layout")
+        self.edit.setToolTip("Drag chips to move them; R or right click turns the chosen one")
+        self.edit.toggled.connect(self._editing)
+        self.save = QPushButton("Save layout")
+        self.save.setEnabled(False)
+        self.save.clicked.connect(self._save)
+        self.saved = QLabel()
+        tools.addWidget(self.edit)
+        tools.addWidget(self.save)
+        tools.addWidget(self.saved, 1)
+        sl.addLayout(tools)
         self.about = QLabel("Click a chip to see what it does and what it is doing.")
         self.about.setWordWrap(True)
         sl.addWidget(self.about)
@@ -196,6 +277,18 @@ class BoardWindow(QWidget):
         self.timer.timeout.connect(self._refresh)
         self.timer.start(100)
 
+    def _editing(self, on: bool) -> None:  #vers 1
+        self.canvas.editing = on
+        self.saved.setText("Drag to move, R to turn" if on else "")
+
+    def _save(self) -> None:  #vers 1
+        try:
+            from pathlib import Path
+            self.saved.setText("Saved: " + save_layout(self.b).replace(str(Path.home()), "~"))
+            self.canvas.changed = False
+        except OSError as e:
+            self.saved.setText(f"Couldn't save: {e}")
+
     def select(self, key: str) -> None:  #vers 1
         self.key = key
         cid = dict((k, c) for k, c, *_ in self.b["chips"])[key]
@@ -207,8 +300,9 @@ class BoardWindow(QWidget):
         self.about.setText(f"{html.escape(c['about'])}<br><br><i>Emulated in {html.escape(c['code'])}</i>")
         self._refresh()
 
-    def _refresh(self) -> None:  #vers 1
+    def _refresh(self) -> None:  #vers 2
         self.canvas.tick()
+        self.save.setEnabled(self.canvas.changed)
         if not self.key:
             return
         cid = dict((k, c) for k, c, *_ in self.b["chips"])[self.key]
