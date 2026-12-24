@@ -50,3 +50,5 @@ trace, pour and part, with live logic levels on the lines Morosa knows. Real boa
 (A500 / A500+ Rämixx500, A600 A600Reborn, A3000 ReAmiga 3000, A4000 rev B replica) are downloaded from their
 authors' repositories when you ask: the Download button in the board browser, or `morosa-run --get-boards`.
 Add your own with `"kicad_boards": {"A500+": "/path/to/board.kicad_pcb"}` in ~/.config/Morosa/morosa.json.
+Every real board's author, source and licence is in [BOARDS.md](BOARDS.md) (and under Credits and licences in
+the board browser).

@@ -1,13 +1,9 @@
 # KiCad boards shipped with Morosa
 
-| File | Board | From | Licence |
+| File | Board | By | Licence |
 |---|---|---|---|
-| amiga2000.kicad_pcb.gz | Amiga 2000 rev 6.2 (6.0 plus the known 6.2 fixes) | https://github.com/rhaamo/kicad-amiga2000 | CC0 1.0 |
+| amiga2000.kicad_pcb.gz | Amiga 2000 rev 6.2 (6.0 plus the known 6.2 fixes) | rhaamo, https://github.com/rhaamo/kicad-amiga2000 | CC0 1.0 (LICENSE-amiga2000.txt) |
 
-The A2000 board is the KiCad redraw by rhaamo, released under CC0 1.0 Universal (no rights reserved).
-Its README lists where it differs from the original 6.2 board (an extra header J3 for OVR and INT2,
-footprints for the bodge parts, a keyboard footprint that also takes a MIDI socket).
-
-Other boards can be shown from your own copies: point Morosa at a .kicad_pcb in the board view
-(Board file...). Boards under licences that don't allow passing them on are read from where you keep them
-and are not copied into Morosa.
+Only boards whose licence lets anyone pass them on are kept here. The other real boards Morosa shows are
+downloaded from their authors' repositories when you ask; BOARDS.md at the top of Morosa lists every one
+with its author and licence.

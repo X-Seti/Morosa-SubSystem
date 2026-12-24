@@ -1,4 +1,4 @@
-#this belongs in apps/gui/board_browser.py - Version: 2
+#this belongs in apps/gui/board_browser.py - Version: 3
 # X-Seti - December 24 2026 - Morosa - Board browser: every board Morosa can show, without a machine running.
 
 """
@@ -58,6 +58,7 @@ def entries() -> list:  #vers 2
     for preset, path in own.items():                # boards of your own for machines without a template
         if preset not in found and Path(path).is_file():
             out.append((f"{preset} - real board ({Path(path).name})", "real", preset, ""))
+    out.append(("Credits and licences", "credits", "", ""))
     return out
 
 
@@ -81,7 +82,8 @@ class BoardBrowser(QWidget):
             it = QListWidgetItem(label)
             it.setToolTip({"real": "Every trace, pour and part from a KiCad file",
                            "fetch": "Published by its author; Morosa downloads it to your machine when you ask",
-                           "template": "Chips placed by hand: placement approximate, editable"}[kind])
+                           "template": "Chips placed by hand: placement approximate, editable",
+                           "credits": "Who made each real board, and under what licence"}[kind])
             self.list.addItem(it)
         self.list.currentRowChanged.connect(self._show)
         ll.addWidget(self.list, 1)
@@ -115,6 +117,8 @@ class BoardBrowser(QWidget):
                 page = PcbWindow(self.m, r["path"], r["title"], r.get("netlist", ""), r.get("parts", ""), r.get("note", ""))
             elif kind == "fetch":
                 page = self._fetch_page(row, key)
+            elif kind == "credits":
+                page = _credits_page()
             else:
                 from apps.gui.board_view import BoardWindow
                 page = BoardWindow(self.m, preset)
@@ -144,13 +148,24 @@ class BoardBrowser(QWidget):
         return _fetch_widget(src, go)
 
 
+def _credits_page() -> QWidget:  #vers 1
+    """Every real board's author, source and licence (the same text as BOARDS.md)."""
+    from PyQt6.QtWidgets import QScrollArea, QTextBrowser
+    from apps.board import sources
+    view = QTextBrowser()
+    view.setOpenExternalLinks(True)
+    view.setMarkdown(sources.credits_markdown())
+    return view
+
+
 def _fetch_widget(src: dict, go) -> QWidget:  #vers 1
     from PyQt6.QtWidgets import QPushButton
     w = QWidget()
     lo = QVBoxLayout(w)
     lo.setContentsMargins(40, 40, 40, 40)
+    from apps.board import sources
     head = QLabel(f"<h2>{src['title']}</h2><p>{src['about']}</p><p>By {src['by']} &nbsp;·&nbsp; "
-                  f"github.com/{src['repo']} &nbsp;·&nbsp; licence: {src['licence']}</p>"
+                  f"github.com/{src['repo']}<br>Licence: {sources.licence_text(src)}</p>"
                   "<p>Morosa doesn't carry this board itself; it downloads the board file from its author's "
                   "repository to your machine (~/.local/share/Morosa/boards), once.</p>")
     head.setWordWrap(True)

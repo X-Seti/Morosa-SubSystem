@@ -77,15 +77,17 @@ def real_board(preset: str):  #vers 1
     if b and b.get("kicad"):
         path = Path(boards.__path__[0]).parent / b["kicad"]
         if path.is_file():
+            from apps.board import sources
+            src = sources.SHIPPED[0]
             return {"path": str(path), "title": f"{b['name']} - real board",
-                    "note": "Amiga 2000 rev 6.2 redrawn in KiCad by rhaamo (CC0)."}
+                    "note": f"{src['about']} By {src['by']}, github.com/{src['repo']}. Licence: {sources.licence_text(src)}."}
     from apps.board import sources
     for src in sources.SOURCES:
         if preset in src["presets"] and sources.have(src):
             return {"path": str(sources.local_path(src)), "title": src["title"],
                     "netlist": str(sources.local_path(src, "netlist")) if "netlist" in src else "",
                     "parts": str(sources.local_path(src, "parts")) if "parts" in src else "",
-                    "note": f"{src['about']} By {src['by']}, github.com/{src['repo']}, licence {src['licence']}."}
+                    "note": f"{src['about']} By {src['by']}, github.com/{src['repo']}. Licence: {sources.licence_text(src)}."}
     return None
 
 
