@@ -382,6 +382,8 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
             p.setBrush(QColor(30, 70, 170))
             box = QRectF(-bl / 2, -bw / 2, bl, bw)
             p.drawRoundedRect(box, bw / 2, bw / 2)
+            if abs(ang) > 90:                       # keep the print the right way up
+                p.rotate(180)
             _text(p, box, "Ni-Cd 3.6V", bw * 0.35, QColor(230, 230, 230))
         else:                                       # fuse and the like: a small cream block
             bl, bw = L * 0.6, max(2.0, 2.2 * scale)
@@ -442,7 +444,8 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
         _text(p, QRectF(-w / 2, -d * 0.95, w, d), v.split(" ")[0][:9], d * 0.32, QColor(215, 215, 210))
         p.restore()
         return QRectF(T(min(xs), min(ys)), T(max(xs), max(ys))).adjusted(-6 * scale, -6 * scale, 6 * scale, 6 * scale)
-    if (k in ("E", "EMI", "FL", "L") or "EMI" in lib) and n in (3, 4) and not all(q["kind"] == "smd" for q in pads):
+    emi_lib = re.search(r"(^|[:_ ])EMI", lib) is not None   # an EMI footprint (not "RAEMIXX500:...")
+    if (k in ("E", "EMI", "FL") or emi_lib) and n in (3, 4) and not all(q["kind"] == "smd" for q in pads):
         x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)   # three-terminal EMI filter: a flat ceramic body on its legs
         horiz = x1 - x0 >= y1 - y0
         r = QRectF(T(x0 - 0.9, y0 - 1.0), T(x1 + 0.9, y1 + 1.0)) if horiz else QRectF(T(x0 - 1.0, y0 - 0.9), T(x1 + 1.0, y1 + 0.9))
@@ -491,7 +494,7 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
             _text(p, r, v.split(" ")[0], r.height() * 0.6, QColor(230, 230, 230) if "isolated" in v else QColor(40, 30, 10))
         p.restore()
         return r
-    if k == "X" and n == 4:                         # crystal oscillator: a metal can
+    if n == 4 and (k == "X" or any(w in v.upper() for w in ("MHZ", "OSC", "OSCILLATOR", "CX0", "CXO", "CO1100"))) and k not in ("CN", "J"):   # oscillator: a metal can
         r = QRectF(T(min(xs) - 1.5, min(ys) - 1.5), T(max(xs) + 1.5, max(ys) + 1.5))
         g = QLinearGradient(r.topLeft(), r.bottomRight())
         g.setColorAt(0, QColor(235, 235, 240))
@@ -502,6 +505,27 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
         _text(p, r, v.split(" ")[0], max(6, r.height() * 0.18), QColor(40, 40, 40))
         p.restore()
         return r
+    if k in ("CN", "J", "X") and n == 3 and ("RCA" in v.upper() or "RCA" in lib or "PJRAN" in lib
+                                            or any(w in v.upper() for w in ("AUDIO", "COMPOSITE", "LEFT", "RIGHT"))):
+        cx, cy = sum(xs) / n, sum(ys) / n           # RCA (phono) jack: a square base, a round socket, its colour ring
+        c = T(cx, cy)
+        sz = max(max(xs) - min(xs), max(ys) - min(ys), 6.0) * scale * 1.15
+        p.setPen(QPen(QColor(10, 10, 10), 1))
+        p.setBrush(QColor(36, 36, 38))
+        base = QRectF(c.x() - sz / 2, c.y() - sz / 2, sz, sz)
+        p.drawRoundedRect(base, sz * 0.08, sz * 0.08)
+        name = v.upper()
+        ring = QColor(220, 40, 40) if "RIGHT" in name else QColor(240, 240, 240) if "LEFT" in name else QColor(240, 200, 40)
+        p.setBrush(ring)
+        p.drawEllipse(c, sz * 0.36, sz * 0.36)
+        p.setBrush(QColor(190, 190, 196))
+        p.drawEllipse(c, sz * 0.24, sz * 0.24)
+        p.setBrush(QColor(20, 20, 20))
+        p.drawEllipse(c, sz * 0.09, sz * 0.09)
+        if sz > 40:
+            _text(p, QRectF(base.left(), base.bottom() - sz * 0.16, sz, sz * 0.15), v[:12], sz * 0.11, QColor(210, 210, 205))
+        p.restore()
+        return base
     if k in ("CN", "J", "P", "JP", "SW"):            # connectors and headers: black plastic over the pins
         x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
         r = QRectF(T(x0 - 1.4, y0 - 1.4), T(x1 + 1.4, y1 + 1.4))

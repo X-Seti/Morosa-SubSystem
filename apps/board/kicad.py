@@ -1,4 +1,4 @@
-#this belongs in apps/board/kicad.py - Version: 3
+#this belongs in apps/board/kicad.py - Version: 4
 # X-Seti - December 24 2026 - Morosa - Read a KiCad board (.kicad_pcb): every trace, via, pad, pour and part.
 
 """
@@ -142,10 +142,38 @@ def load(path: str) -> dict:  #vers 1
                 a, c = _rot(x0, y0, frot), _rot(x1, y1, frot)
                 silk.append(((fx + a[0], fy + a[1]), (fx + c[0], fy + c[1]), lay))
         b["footprints"].append({"lib": f[1] if len(f) > 1 and isinstance(f[1], str) else "", "ref": ref, "value": val, "x": fx, "y": fy, "rot": frot, "side": side, "pads": pads, "silk": silk})
+    _size_lost_pads(b)
     xs = [p[0] for seg in b["outline"] for p in seg] or [t[0][0] for t in b["tracks"]]
     ys = [p[1] for seg in b["outline"] for p in seg] or [t[0][1] for t in b["tracks"]]
     b["box"] = (min(xs), min(ys), max(xs), max(ys)) if xs else (0, 0, 100, 100)
     return b
+
+
+def _size_lost_pads(b: dict) -> None:  #vers 1
+    """Pads a conversion left without a size (the A4000's PADS import has 750 of them) get one from their
+    spacing: chip resistors and capacitors the usual land (about 1/3 by 0.55 of the pad spacing, so a 1206 is
+    1.0 x 1.6 mm), other parts round or square pads 0.6 of the pin pitch."""
+    for fp in b["footprints"]:
+        lost = [q for q in fp["pads"] if max(q["w"], q["h"]) < 0.05]
+        if not lost:
+            continue
+        pads = fp["pads"]
+        if len(pads) == 2:
+            a, c = pads
+            d = math.hypot(c["x"] - a["x"], c["y"] - a["y"]) or 1.0
+            ang = math.degrees(math.atan2(c["y"] - a["y"], c["x"] - a["x"]))
+            for q in lost:
+                q.update(w=d * 0.34, h=d * 0.56, rot=-ang, shape="rect" if q["kind"] == "smd" else "circle")
+                if q["kind"] != "smd":
+                    q.update(w=min(d * 0.45, 1.8), h=min(d * 0.45, 1.8), drill=min(d * 0.25, 1.0))
+            continue
+        for q in lost:
+            near = min((math.hypot(o["x"] - q["x"], o["y"] - q["y"]) for o in pads if o is not q), default=2.54)
+            size = max(0.3, min(near * 0.6, 1.9))
+            if q["kind"] == "smd":
+                q.update(w=size, h=size * 1.6, shape="rect")
+            else:
+                q.update(w=size, h=size, shape="circle", drill=q["drill"] or size * 0.55)
 
 
 def merge_pads(b: dict, netlist: str = "", parts: str = "") -> dict:  #vers 1
