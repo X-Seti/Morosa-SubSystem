@@ -15,7 +15,7 @@ Traces of chosen nets can be lit (a signal being traced, or busy).
 import math
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen, QPolygonF
+from PyQt6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
 
 from apps.board import packages, parts
 from apps.board.chips import chip
@@ -26,6 +26,8 @@ COPPER_UNDER = {"F.Cu": QColor(40, 120, 62), "B.Cu": QColor(26, 98, 52),   # cop
 PAD = QColor(196, 196, 188)               # tinned (HASL) pads
 SILK = QColor(235, 238, 230)
 LIT = QColor(255, 150, 40)
+TRACE = (QColor(255, 150, 40), QColor(60, 220, 255), QColor(255, 80, 200), QColor(140, 255, 80),
+         QColor(255, 235, 60), QColor(170, 120, 255))   # traced nets, one colour each, in the order they were picked
 
 # footprint value (upper case, contains) -> chip file
 CHIP_BY_VALUE = (("68000", "cpu_68000"), ("68EC020", "cpu_68ec020"), ("68030", "cpu_68030"), ("68040", "cpu_68040"),
@@ -177,7 +179,8 @@ def _legs(p: QPainter, fp: dict, body: QRectF, T, scale: float) -> None:  #vers 
 
 
 def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozenset(), glow=None,
-          show=("B.Cu", "F.Cu"), chips_on=True, sel=None, colours=frozenset(), bottom=False) -> dict:  #vers 3
+          show=("B.Cu", "F.Cu"), chips_on=True, sel=None, colours=frozenset(), bottom=False,
+          trace=(), origin=None, dim=True) -> dict:  #vers 4
     """Paint the board with its top-left box corner at (ox, oy), scale pixels per mm. lit: net numbers to
     light. glow: {reference: 0..1}. Returns {reference: QRectF} of the chips drawn, for clicks."""
     x0, y0, x1, y1 = b["box"]
@@ -361,4 +364,75 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
             else:
                 boxes[fp["ref"]] = packages.draw(p, pkg, c.x(), c.y(), scale, rot, info["name"], fp["ref"],
                                                  (glow or {}).get(fp["ref"], 0.0), fp["ref"] == sel, own_pads=False)
+    if trace:
+        trace_overlay(p, b, T, scale, trace, show, origin, near, dim, edge)
     return boxes
+
+
+def trace_overlay(p, b, T, scale, trace, show, origin, near, dim, edge) -> None:  #vers 1
+    """Trace mode: the rest of the board steps back under a dark wash, and each traced net is drawn over
+    everything, parts included: its tracks on every copper layer (bottom ones dashed), its vias, and a ring
+    on every pin it reaches, labelled with the part and pin. The pin it was traced from gets a double ring."""
+    if dim:
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 150))
+        p.drawPath(edge)
+    colour = {net: TRACE[i % len(TRACE)] for i, net in enumerate(trace)}
+    far = "B.Cu" if near == "F." else "F.Cu"
+    for halo in (True, False):                      # a dark edge first, so the line reads over any colour
+        for (a, c, w, lay, net) in b["tracks"]:
+            if net not in colour or not (lay in show or lay.startswith("In")):
+                continue
+            col = QColor(10, 10, 12, 200) if halo else colour[net]
+            pen = QPen(col, max(2.2, w * scale) + (2.5 if halo else 0))
+            pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            if not halo and lay != near + "Cu":     # under the board, or inside it: dashed
+                pen.setStyle(Qt.PenStyle.DashLine)
+            p.setPen(pen)
+            p.drawLine(T(*a), T(*c))
+        for a, m, c, w, lay, net in b["arcs"]:
+            if net not in colour or not (lay in show or lay.startswith("In")):
+                continue
+            p.setPen(QPen(QColor(10, 10, 12, 200) if halo else colour[net], max(2.2, w * scale) + (2.5 if halo else 0)))
+            path = QPainterPath(T(*a))
+            path.quadTo(T(2 * m[0] - (a[0] + c[0]) / 2, 2 * m[1] - (a[1] + c[1]) / 2), T(*c))
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.drawPath(path)
+    for lay, net, pts in b["zones"]:                # a plane carrying the net: its outline
+        if net in colour and lay in show:
+            p.setPen(QPen(colour[net], max(1.5, 0.3 * scale), Qt.PenStyle.DotLine))
+            p.setBrush(QColor(colour[net].red(), colour[net].green(), colour[net].blue(), 30))
+            p.drawPolygon(QPolygonF([T(*q) for q in pts]))
+    for (at, size, drill, net) in b["vias"]:        # vias: where the signal changes layer
+        if net in colour:
+            c = T(*at)
+            p.setPen(QPen(QColor(10, 10, 12), 1.5))
+            p.setBrush(colour[net])
+            p.drawEllipse(c, max(3.0, size * scale / 2), max(3.0, size * scale / 2))
+            p.setBrush(QColor(20, 20, 20))
+            p.drawEllipse(c, max(1.2, drill * scale / 2), max(1.2, drill * scale / 2))
+    f = QFont("sans-serif")
+    f.setPixelSize(max(9, min(16, int(1.3 * scale))))
+    for fp in b["footprints"]:                       # every pin on the net: a ring, and who it is
+        for pd in fp["pads"]:
+            col = colour.get(pd["net"])
+            if col is None:
+                continue
+            c = T(pd["x"], pd["y"])
+            r = max(4.0, max(pd["w"], pd["h"]) * scale * 0.7)
+            p.setBrush(Qt.BrushStyle.NoBrush)
+            p.setPen(QPen(QColor(10, 10, 12), 4))
+            p.drawEllipse(c, r, r)
+            p.setPen(QPen(col, 2.2))
+            p.drawEllipse(c, r, r)
+            if origin and (fp["ref"], pd["num"]) == tuple(origin):
+                p.setPen(QPen(QColor(255, 255, 255), 2))
+                p.drawEllipse(c, r + 4, r + 4)
+            if scale >= 2.5:
+                text = f"{fp['ref']}.{pd['num']}"
+                w = QFontMetricsF(f).horizontalAdvance(text) + 6
+                box = QRectF(c.x() + r + 2, c.y() - f.pixelSize() * 0.75, w, f.pixelSize() * 1.5)
+                p.setPen(Qt.PenStyle.NoPen)
+                p.setBrush(QColor(10, 10, 12, 210))
+                p.drawRoundedRect(box, 3, 3)
+                packages.vector_text(p, box, text, f, col)

@@ -1,4 +1,4 @@
-#this belongs in apps/gui/pcb_view.py - Version: 6
+#this belongs in apps/gui/pcb_view.py - Version: 7
 # X-Seti - December 24 2026 - Morosa - The real board: a KiCad layout with every trace, pour and part, live.
 
 """
@@ -6,7 +6,8 @@ PcbWindow shows a machine's real board from its KiCad file: both copper layers, 
 every pad and via, every part in its body, and the chips Morosa emulates glowing as they work.
 Wheel zooms at the pointer, dragging moves the board. Click a part for its page (a chip's live registers,
 or what a resistor, capacitor or logic chip is and what each of its pins joins); click a pad to light
-its whole net, every trace and pin of that signal. Find takes a reference (U200) or a net name (D3, _AS).
+its whole net, every trace and pin of that signal (trace mode: the rest dims, shift-click follows more nets,
+Esc lets go, and each pin in the list takes you there). Find takes a reference (U200) or a net name (D3, _AS).
 Live signals colours the traces Morosa knows a level for: red high, blue low (apps/board/signals.py).
 """
 
@@ -83,6 +84,9 @@ class PcbCanvas(QWidget):
         self.on_part, self.on_net = on_part, on_net
         self.zoom, self.ox, self.oy = 2.0, 10.0, 10.0
         self.lit, self.sel = frozenset(), None
+        self.trace, self.origin, self.dim = [], None, True   # trace mode: the nets followed, the pin it began at
+        self.on_clear = lambda: None
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)
         self.layers = {"B.Cu", "F.Cu"}
         self.cache, self.cache_key, self.boxes = None, None, {}
         self.glow, self.drag, self.moved = {}, None, False
@@ -127,7 +131,7 @@ class PcbCanvas(QWidget):
         p = QPainter(img)
         p.setClipRect(QRectF(0, 0, self.width(), self.height()))
         boxes = pcb_render.paint(p, self.b, self.zoom, self.ox, self.oy, self.lit, None, tuple(self.layers), True, self.sel,
-                                 self.colours, self.bottom)
+                                 self.colours, self.bottom, tuple(self.trace), self.origin, self.dim)
         p.end()
         self.cache, self.cache_scale, self.cache_at = img, self.zoom, (self.ox, self.oy)
         z = self.zoom
@@ -152,9 +156,38 @@ class PcbCanvas(QWidget):
             return QPointF(self.ox + (x1 - x) * self.zoom, self.oy + (y - y0) * self.zoom)
         return QPointF(self.ox + (x - x0) * self.zoom, self.oy + (y - y0) * self.zoom)
 
-    def light(self, nets) -> None:  #vers 1
-        self.lit = frozenset(nets)
+    def light(self, nets, origin=None, add=False) -> None:  #vers 2
+        """Trace nets: the board dims and each net is drawn over everything. add (shift-click) follows one more,
+        or lets go of one already followed."""
+        nets = [n for n in nets if n]
+        if add:
+            for n in nets:
+                if n in self.trace:
+                    self.trace.remove(n)
+                else:
+                    self.trace.append(n)
+        else:
+            self.trace = nets
+        self.origin = origin if self.trace else None
+        self.lit = frozenset(self.trace)
         self._render()
+
+    def centre_on(self, x: float, y: float, zoom: float = 0.0) -> None:  #vers 1
+        """Bring a board point (mm) to the middle of the view, zooming in if asked."""
+        if zoom:
+            self.zoom = max(self.zoom, zoom)
+        x0, y0, x1, _ = self.b["box"]
+        sx = (x1 - x) if self.bottom else (x - x0)
+        self.ox = self.width() / 2 - sx * self.zoom
+        self.oy = self.height() / 2 - (y - y0) * self.zoom
+        self._render()
+
+    def keyPressEvent(self, e) -> None:  #vers 1
+        if e.key() == Qt.Key.Key_Escape:            # Esc lets go of the trace
+            self.light(())
+            self.on_clear()
+        else:
+            super().keyPressEvent(e)
 
     def tick(self) -> None:  #vers 2
         if self.m is None:
@@ -250,15 +283,16 @@ class PcbCanvas(QWidget):
         if ref:
             fp = next((f for f in self.b["footprints"] if f["ref"] == ref), None)
             name = self.b["nets"].get(net, "") if net else ""
-            self.setToolTip(f"{ref} {fp['value'] if fp else ''}" + (f"  pin {num}: {name}" if num else ""))
+            self.setToolTip(f"{ref} {fp['value'] if fp else ''}" + (f"  pin {num}: {name}\nclick to trace it, shift-click to trace it as well" if num else ""))
         else:
             self.setToolTip("")
 
     def mouseReleaseEvent(self, e) -> None:  #vers 1
         if not self.moved and self.drag:
             ref, num, net = self.pick(e.position())
+            add = bool(e.modifiers() & Qt.KeyboardModifier.ShiftModifier)
             if num is not None and net:
-                self.on_net(net, ref, num)
+                self.on_net(net, ref, num, add)
             elif ref:
                 self.sel = ref
                 self._render()
@@ -299,8 +333,10 @@ class PcbWindow(QWidget):
         svg.clicked.connect(self._export_svg)
         tools.addWidget(svg)
         clear = QPushButton("Clear")
+        clear.setToolTip("Let go of the traced nets (Esc)")
         clear.clicked.connect(lambda: (self.canvas.light(()), self._page_none()))
         tools.addWidget(clear)
+        self.canvas.on_clear = self._page_none
         sl.addLayout(tools)
         lay = QHBoxLayout()
         for name, label in (("F.Cu", "Top"), ("In1.Cu", "Inner 1"), ("In2.Cu", "Inner 2"), ("B.Cu", "Bottom")):
@@ -320,6 +356,12 @@ class PcbWindow(QWidget):
         live.setToolTip("Colour the lines whose level Morosa knows: red high, blue low")
         live.toggled.connect(lambda on: setattr(self.canvas, "live", on) or self.canvas.update())
         lay.addWidget(live)
+        dim = QCheckBox("Dim the rest")
+        dim.setChecked(True)
+        dim.setToolTip("Trace mode: click a pin and the board darkens round its net, so you see just where it goes.\n"
+                       "Shift-click more pins to follow several nets at once, each in its own colour. Esc lets go.")
+        dim.toggled.connect(lambda on: setattr(self.canvas, "dim", on) or self.canvas._render())
+        lay.addWidget(dim)
         lay.addStretch(1)
         sl.addLayout(lay)
         self._colour_panel(sl)
@@ -336,7 +378,8 @@ class PcbWindow(QWidget):
         self.table = QLabel()
         self.table.setTextFormat(Qt.TextFormat.RichText)
         self.table.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.table.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.table.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.LinksAccessibleByMouse)
+        self.table.linkActivated.connect(self._goto)
         self.table.setWordWrap(True)
         scroll = QScrollArea()
         scroll.setWidget(self.table)
@@ -455,18 +498,44 @@ class PcbWindow(QWidget):
             self.about.setText(f"A {KINDS.get(k, 'part').lower()}: {ABOUT.get(k, '')}{extra}")
         self._refresh()
 
-    def _page_net(self, net: int, ref: str = "", num: str = "") -> None:  #vers 1
+    def _page_net(self, net: int, ref: str = "", num: str = "", add: bool = False) -> None:  #vers 2
+        """Trace a net from a pin: light it on the board and list every pin it reaches (click one to go there)."""
+        self.canvas.light({net}, (ref, num) if ref else None, add)
+        if net not in self.canvas.trace:            # shift-clicked off again: show the last net still traced
+            if not self.canvas.trace:
+                self._page_none()
+                return
+            net, ref, num = self.canvas.trace[-1], "", ""
         name = self.b["nets"].get(net, "") or f"net {net}"
-        self.canvas.light({net})
         self.part = None
+        col = pcb_render.TRACE[self.canvas.trace.index(net) % len(pcb_render.TRACE)].name()
         members = [(fp["ref"], pd["num"], fp["value"]) for fp in self.b["footprints"] for pd in fp["pads"] if pd["net"] == net]
         length = sum(math.hypot(t[1][0] - t[0][0], t[1][1] - t[0][1]) for t in self.b["tracks"] if t[4] == net)
+        layers = sorted({t[3] for t in self.b["tracks"] if t[4] == net})
+        vias = sum(1 for v in self.b["vias"] if v[3] == net)
         self.icon.clear()
-        self.head.setText(f"<b style='font-size:15px'>{html.escape(name)}</b>" + (f"<br>from {html.escape(ref)} pin {html.escape(num)}" if ref else ""))
+        others = len(self.canvas.trace) - 1
+        self.head.setText(f"<b style='font-size:15px; color:{col}'>&#9632; {html.escape(name)}</b>"
+                          + (f"<br>from {html.escape(ref)} pin {html.escape(num)}" if ref else "")
+                          + (f"<br>tracing {others} more net{'s' if others > 1 else ''} as well" if others > 0 else ""))
         plane = any(z[1] == net for z in self.b["zones"])
-        self.about.setText(f"{len(members)} pins, {length:.0f} mm of track" + (", and a copper pour (a plane)" if plane else "") + ".")
-        rows = "".join(f"<tr><td>{html.escape(r)}&nbsp;</td><td>pin {html.escape(n)}&nbsp;</td><td>{html.escape(v)}</td></tr>" for r, n, v in sorted(members))
+        where = ", ".join({"F.Cu": "top", "B.Cu": "bottom", "In1.Cu": "inner 1", "In2.Cu": "inner 2"}.get(l, l) for l in layers)
+        self.about.setText(f"{len(members)} pins, {length:.0f} mm of track" + (f" on the {where} layer{'s' if len(layers) > 1 else ''}" if layers else "")
+                           + (f", {vias} via{'s' if vias != 1 else ''}" if vias else "")
+                           + (", and a copper pour (a plane)" if plane else "") + ". Dashed lines run under the board."
+                           " Click a pin below to go to it, shift-click a pin on the board to trace another net too.")
+        rows = "".join(f"<tr><td><a href='pin:{html.escape(r)}:{html.escape(n)}' style='color:{col}'>{html.escape(r)}</a>&nbsp;</td>"
+                       f"<td>pin {html.escape(n)}&nbsp;</td><td>{html.escape(v)}</td></tr>" for r, n, v in sorted(members, key=lambda m: (m[0], m[1].zfill(4))))
         self.table.setText("<b>Joins</b><table style='font-family:monospace'>" + rows + "</table>")
+
+    def _goto(self, link: str) -> None:  #vers 1
+        """A pin in the net's list: bring it to the middle of the view."""
+        _, ref, num = link.split(":", 2)
+        fp = self.fps.get(ref) if hasattr(self, "fps") else next((f for f in self.b["footprints"] if f["ref"] == ref), None)
+        pd = next((q for q in (fp or {}).get("pads", ()) if q["num"] == num), None)
+        if pd:
+            self.canvas.origin = (ref, num)
+            self.canvas.centre_on(pd["x"], pd["y"], 6.0)
 
     def _find(self) -> None:  #vers 1
         q = self.find.text().strip()

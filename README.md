@@ -52,3 +52,5 @@ authors' repositories when you ask: the Download button in the board browser, or
 Add your own with `"kicad_boards": {"A500+": "/path/to/board.kicad_pcb"}` in ~/.config/Morosa/morosa.json.
 Every real board's author, source and licence is in [BOARDS.md](BOARDS.md) (and under Credits and licences in
 the board browser).
+
+**Trace mode:** click any pin on a real board to see where it goes. The board dims, the net is drawn over everything with a ring and a part.pin label on each pin it reaches (dashed where it runs underneath), and the side panel lists them; click one to jump there. Shift-click pins to follow several nets at once, Esc to let go.

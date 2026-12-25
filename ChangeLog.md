@@ -1,5 +1,6 @@
 # Morosa ChangeLog
 
+- Dec 25 2026 - Board view trace mode: click any pin and the rest of the board dims under a wash while its net is drawn over everything, parts included: tracks on every layer (dashed underneath), vias, and a ring on every pin it reaches, labelled part.pin. Shift-click follows more nets, each in its own colour; Esc lets go; "Dim the rest" turns the wash off; each pin in the net's list takes you to it.
 - Dec 25 2026 - Capacitors: dipped tantalums (A2000, A3000) are yellow drops on their legs with + and value; surface-mount electrolytics (A600) are cans on a chamfered black base with their flat legs out to the pads; ceramic discs and blue boxes show their legs.
 - Dec 25 2026 - SIP resistor packs drawn as the black moulded slabs on the real boards: legs showing below, a dot at pin 1, and a Bourns-style code along the face (4610X-101-472 is ten pins, bussed, 4.7k; 102 in the middle means isolated).
 - Dec 25 2026 - RCA jacks drawn as seen from above, after Keith's photos: the coloured housing (red right, white left, yellow composite) with its plated barrel pointing out over the nearest board edge. A jack labelled only "RCA" takes its colour from its signal, or from Commodore's references (CN3 right, CN4 left, CN10 composite on the A500 and A600).
