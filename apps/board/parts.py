@@ -478,22 +478,41 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
             _text(p, QRectF(-r, -r * 0.55, 2 * r, r * 0.6), v.split(" ")[0][:7], r * 0.32, QColor(200, 200, 196))
         p.restore()
         return QRectF(T(min(xs), min(ys)), T(max(xs), max(ys))).adjusted(-r, -r, r, r)
-    if k in ("RP", "RPF", "RN"):                    # SIP resistor pack: a tall thin block along its pins
-        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
+    if k in ("RP", "RPF", "RN"):                    # SIP resistor pack: a black moulded slab standing on its legs,
+        x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)   # the part code printed along its face, a dot at pin 1
         horiz = x1 - x0 >= y1 - y0
-        pad = 1.2
-        r = QRectF(T(x0 - pad, y0 - pad), T(x1 + pad, y1 + pad)) if True else None
-        if horiz:
-            r = QRectF(T(x0 - pad, y0 - 1.3), T(x1 + pad, y1 + 1.3))
-        else:
-            r = QRectF(T(x0 - 1.3, y0 - pad), T(x1 + 1.3, y1 + pad))
+        length = (x1 - x0 if horiz else y1 - y0) + 2.0
+        c = T((x0 + x1) / 2, (y0 + y1) / 2)
+        first = next((q for q in fp["pads"] if str(q.get("num", q.get("name", ""))) == "1"), fp["pads"][0])
+        start = (first["x"] < (x0 + x1) / 2) if horiz else (first["y"] < (y0 + y1) / 2)
+        L, W = length * scale, 2.5 * scale          # 2.5 mm thick, 2 mm past the end pins
+        p.translate(c)
+        p.rotate(0 if horiz else 90)
+        if (T(1, 0).x() < T(0, 0).x()) if horiz else False:
+            start = not start
+        p.setPen(QPen(QColor(205, 205, 210), max(1.0, 0.45 * scale)))   # the legs, showing below the body
+        pitch = (length - 2.0) / max(1, n - 1)
+        for i in range(n):
+            x = (-(length - 2.0) / 2 + i * pitch) * scale
+            p.drawLine(QPointF(x, W * 0.5), QPointF(x, W * 0.5 + 0.6 * scale))
+        body = QRectF(-L / 2, -W / 2, L, W)
+        g = QLinearGradient(0, -W / 2, 0, W / 2)
+        g.setColorAt(0, QColor(70, 70, 76))
+        g.setColorAt(0.35, QColor(34, 34, 38))
+        g.setColorAt(1, QColor(18, 18, 20))
+        p.setPen(QPen(QColor(10, 10, 12), 1))
+        p.setBrush(g)
+        p.drawRoundedRect(body, 0.5 * scale, 0.5 * scale)
+        dot = QPointF((-L / 2 + 1.0 * scale) if start else (L / 2 - 1.0 * scale), 0)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(40, 40, 44) if "isolated" in v else QColor(200, 170, 60))
-        p.drawRoundedRect(r, 2, 2)
-        if horiz and r.height() > 6:
-            _text(p, r, v.split(" ")[0], r.height() * 0.6, QColor(230, 230, 230) if "isolated" in v else QColor(40, 30, 10))
+        p.setBrush(QColor(225, 225, 220))
+        p.drawEllipse(dot, 0.35 * scale, 0.35 * scale)
+        if W > 7:                                   # Bourns style: 46nnX-1tt-vvv (pins, bussed 101 or isolated 102, value)
+            code = smd_code(v.split(" ")[0])
+            text = f"46{n:02d}X-{'102' if 'isolated' in v else '101'}-{code}" if code else v.split(" ")[0]
+            _text(p, QRectF(-L / 2 + 1.8 * scale, -W / 2, L - 3.6 * scale, W), text, W * 0.5, QColor(215, 215, 210))
         p.restore()
-        return r
+        return QRectF(c.x() - L / 2, c.y() - L / 2, L, L)
     if n == 4 and (k == "X" or any(w in v.upper() for w in ("MHZ", "OSC", "OSCILLATOR", "CX0", "CXO", "CO1100"))) and k not in ("CN", "J"):   # oscillator: a metal can
         r = QRectF(T(min(xs) - 1.5, min(ys) - 1.5), T(max(xs) + 1.5, max(ys) + 1.5))
         g = QLinearGradient(r.topLeft(), r.bottomRight())
