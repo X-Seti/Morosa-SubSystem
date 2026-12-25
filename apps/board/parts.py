@@ -507,25 +507,48 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
         return r
     if k in ("CN", "J", "X") and n == 3 and ("RCA" in v.upper() or "RCA" in lib or "PJRAN" in lib
                                             or any(w in v.upper() for w in ("AUDIO", "COMPOSITE", "LEFT", "RIGHT"))):
-        cx, cy = sum(xs) / n, sum(ys) / n           # RCA (phono) jack: a square base, a round socket, its colour ring
+        cx, cy = sum(xs) / n, sum(ys) / n           # RCA (phono) jack seen from above: its coloured housing,
+        name = v.upper()                            # the metal barrel pointing out over the board's edge
+        if not any(w in name for w in ("LEFT", "RIGHT", "COMPOSITE")):   # a plain "RCA": its signal decides
+            nets = fp.get("_nets", "")
+            commodore = {"CN3": " RIGHT", "CN4": " LEFT", "CN10": " COMPOSITE"}   # Commodore's references on the A500 / A600
+            name += commodore[fp["ref"]] if fp["ref"] in commodore else " LEFT" if any(w in nets for w in ("LEFT", "LAUD", "AUDL", "AUD_L", "L_OUT", "LOUT")) else \
+                    " RIGHT" if any(w in nets for w in ("RIGHT", "RAUD", "AUDR", "AUD_R", "R_OUT", "ROUT")) else " COMPOSITE"
+        colour = QColor(196, 32, 32) if "RIGHT" in name else QColor(236, 236, 230) if "LEFT" in name else QColor(240, 196, 30)
+        bx0, by0, bx1, by1 = fp.get("_box", (cx - 50, cy - 50, cx + 50, cy + 50))
+        edge = min((cy - by0, "up"), (by1 - cy, "down"), (cx - bx0, "left"), (bx1 - cx, "right"))[1]
+        ang = {"up": -90, "down": 90, "left": 180, "right": 0}[edge]
         c = T(cx, cy)
-        sz = max(max(xs) - min(xs), max(ys) - min(ys), 6.0) * scale * 1.15
-        p.setPen(QPen(QColor(10, 10, 10), 1))
-        p.setBrush(QColor(36, 36, 38))
-        base = QRectF(c.x() - sz / 2, c.y() - sz / 2, sz, sz)
-        p.drawRoundedRect(base, sz * 0.08, sz * 0.08)
-        name = v.upper()
-        ring = QColor(220, 40, 40) if "RIGHT" in name else QColor(240, 240, 240) if "LEFT" in name else QColor(240, 200, 40)
-        p.setBrush(ring)
-        p.drawEllipse(c, sz * 0.36, sz * 0.36)
-        p.setBrush(QColor(190, 190, 196))
-        p.drawEllipse(c, sz * 0.24, sz * 0.24)
-        p.setBrush(QColor(20, 20, 20))
-        p.drawEllipse(c, sz * 0.09, sz * 0.09)
-        if sz > 40:
-            _text(p, QRectF(base.left(), base.bottom() - sz * 0.16, sz, sz * 0.15), v[:12], sz * 0.11, QColor(210, 210, 205))
+        if T(1, 0).x() < T(0, 0).x():               # the board turned over: left and right swap
+            ang = 180 - ang
+        p.translate(c)
+        p.rotate(ang)
+        hw, hl = 10.5 * scale, 12.0 * scale         # housing: 10.5 wide, 12 deep
+        body = QRectF(-hl * 0.55, -hw / 2, hl, hw)
+        g = QLinearGradient(0, -hw / 2, 0, hw / 2)
+        g.setColorAt(0, colour.lighter(115))
+        g.setColorAt(1, colour.darker(135))
+        p.setPen(QPen(colour.darker(170), 1))
+        p.setBrush(g)
+        p.drawRoundedRect(body, 1.0 * scale, 1.0 * scale)
+        barrel = QRectF(body.right(), -4.2 * scale, 8.5 * scale, 8.4 * scale)   # the plated barrel
+        g2 = QLinearGradient(0, barrel.top(), 0, barrel.bottom())
+        g2.setColorAt(0, QColor(150, 150, 156))
+        g2.setColorAt(0.45, QColor(238, 238, 242))
+        g2.setColorAt(1, QColor(120, 120, 126))
+        p.setBrush(g2)
+        p.setPen(QPen(QColor(90, 90, 96), 1))
+        p.drawRoundedRect(barrel, 1.2 * scale, 1.2 * scale)
+        p.setPen(QPen(QColor(110, 110, 116), max(1.0, 0.3 * scale)))
+        for i in range(1, 4):                       # the split ring of the barrel
+            x = barrel.left() + barrel.width() * i / 4
+            p.drawLine(QPointF(x, barrel.top() + 1), QPointF(x, barrel.bottom() - 1))
+        if hw > 36:
+            p.rotate(-ang if abs(ang) == 180 else 0)
+            _text(p, body if abs(ang) != 180 else QRectF(-body.right(), -hw / 2, hl, hw), v[:10], hw * 0.16,
+                  QColor(40, 40, 40) if "LEFT" in name or "RIGHT" not in name else QColor(245, 245, 245))
         p.restore()
-        return base
+        return QRectF(c.x() - 2 * hl, c.y() - 2 * hl, 4 * hl, 4 * hl)
     if k in ("CN", "J", "P", "JP", "SW"):            # connectors and headers: black plastic over the pins
         x0, y0, x1, y1 = min(xs), min(ys), max(xs), max(ys)
         r = QRectF(T(x0 - 1.4, y0 - 1.4), T(x1 + 1.4, y1 + 1.4))

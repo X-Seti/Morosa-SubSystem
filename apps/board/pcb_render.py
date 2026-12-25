@@ -317,7 +317,8 @@ def paint(p: QPainter, b: dict, scale: float, ox: float, oy: float, lit=frozense
     for fp in b["footprints"]:                       # every other part: logic, resistors, capacitors ...
         if fp["side"] != side or (chips_on and chip_for(fp["value"])):
             continue
-        fp = main_pads(fp)
+        fp = dict(main_pads(fp), _box=b["box"],     # the part knows where the board's edges are (jacks face out)
+                  _nets=" ".join(b["nets"].get(q["net"], "") for q in fp["pads"]).upper())   # and what its pins carry
         r = parts.paint_part(p, fp, T, scale, (glow or {}).get(fp["ref"], 0.0), fp["ref"] == sel)
         if r is not None:
             boxes[fp["ref"]] = r
