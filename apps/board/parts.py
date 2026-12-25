@@ -18,7 +18,7 @@ import math
 import re
 
 from PyQt6.QtCore import QPointF, QRectF, Qt
-from PyQt6.QtGui import QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen, QRadialGradient
+from PyQt6.QtGui import QPolygonF, QColor, QFont, QFontMetricsF, QLinearGradient, QPainter, QPen, QRadialGradient
 
 from apps.board import packages
 
@@ -235,6 +235,37 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
         fp = dict(fp, pads=sorted(pads, key=lambda q: q["num"])[:2])   # a diode footprint with a spare hole
         pads, n = fp["pads"], 2
         xs, ys = [q["x"] for q in pads], [q["y"] for q in pads]
+    smd_can = re.search(r"C_SMD_D([\d.]+)|CP_Elec_([\d.]+)x", fp.get("lib", ""))
+    if n == 2 and all(q["kind"] == "smd" for q in pads) and k == "C" and smd_can:
+        cx, cy, ang, dist, pin1 = _ends(fp)         # surface-mount electrolytic: a can on a black square base,
+        c = T(cx, cy)                               # its two flat legs out to the pads, the minus half marked
+        p.translate(c)
+        p.rotate(ang)
+        d = float(smd_can.group(1) or smd_can.group(2)) * scale
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(SILVER)
+        lw = min(pads[0]["w"], pads[0]["h"]) * 0.5 * scale
+        p.drawRect(QRectF(-dist * scale / 2 - lw, -lw / 2, dist * scale + 2 * lw, lw))   # the legs
+        base = QPolygonF([QPointF(-d / 2 + d * 0.18, -d / 2), QPointF(d / 2, -d / 2), QPointF(d / 2, d / 2),
+                          QPointF(-d / 2 + d * 0.18, d / 2), QPointF(-d / 2, d / 2 - d * 0.18), QPointF(-d / 2, -d / 2 + d * 0.18)])
+        p.setPen(QPen(QColor(8, 8, 10), 1))
+        p.setBrush(QColor(30, 30, 32))              # the base, chamfered on the + side
+        p.drawPolygon(base)
+        r = d * 0.46
+        g = QRadialGradient(QPointF(-r * 0.35, -r * 0.35), r * 1.6)
+        g.setColorAt(0, QColor(240, 240, 244))
+        g.setColorAt(1, QColor(150, 152, 160))
+        p.setPen(QPen(QColor(110, 112, 120), 1))
+        p.setBrush(g)
+        p.drawEllipse(QPointF(0, 0), r, r)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(30, 30, 34))              # the black print on the minus half of the top
+        p.drawChord(QRectF(-r, -r, 2 * r, 2 * r), -60 * 16, 120 * 16)
+        p.setPen(QPen(QColor(120, 122, 130), max(0.8, 0.2 * scale)))
+        p.drawLine(QPointF(-r * 0.4, 0), QPointF(r * 0.4, 0))
+        p.drawLine(QPointF(0, -r * 0.4), QPointF(0, r * 0.4))
+        p.restore()
+        return QRectF(c.x() - d, c.y() - d, 2 * d, 2 * d)
     if n == 2 and all(q["kind"] == "smd" for q in pads) and k in ("R", "C", "D", "FB", "L", "F"):
         cx, cy, ang, dist, pin1 = _ends(fp)         # surface-mount chip part: a body bridging its two pads
         c = T(cx, cy)
@@ -331,6 +362,23 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
                 p.drawRoundedRect(box, bw / 4, bw / 4)
                 p.setBrush(QColor(200, 200, 215, 200))
                 p.drawRect(QRectF(-bl / 2 + bl * 0.08, -bw / 2, bl * 0.1, bw))
+            elif polar and "Tantal" in fp.get("lib", ""):   # dipped tantalum: a yellow drop on two legs, + at pin 1
+                dia = re.search(r"_D([\d.]+)mm", fp.get("lib", ""))
+                bl = min((float(dia.group(1)) if dia else 5.0) * scale, L * 0.78)   # the legs show at each end
+                bw = max(3.0, 3.4 * scale)
+                p.setPen(QPen(SILVER, max(0.8, 0.5 * scale)))
+                p.drawLine(QPointF(-L / 2, 0), QPointF(L / 2, 0))   # the legs, from each hole into the drop
+                g = QRadialGradient(QPointF(-bl * 0.15, -bw * 0.25), bl * 0.7)
+                g.setColorAt(0, QColor(255, 232, 120))
+                g.setColorAt(0.6, QColor(232, 190, 40))
+                g.setColorAt(1, QColor(170, 125, 10))
+                p.setPen(QPen(QColor(130, 95, 10), 1))
+                p.setBrush(g)
+                box = QRectF(-bl / 2, -bw / 2, bl, bw)
+                p.drawRoundedRect(box, bw / 2, bw / 2)
+                if bw > 9:
+                    _text(p, QRectF(-bl / 2, -bw / 2, bl * 0.3, bw), "+", bw * 0.6, QColor(60, 40, 0))
+                    _text(p, QRectF(-bl * 0.2, -bw / 2, bl * 0.65, bw), v.split(" ")[0], bw * 0.4, QColor(60, 40, 0))
             elif polar:                             # radial electrolytic can, seen from above: sleeve, vent, minus stripe
                 dia = re.search(r"_D([\d.]+)mm", fp.get("lib", ""))   # the footprint says how big the can is
                 r = (float(dia.group(1)) / 2 if dia else min(max(dist * 1.0, 2.5), 6.5)) * scale
@@ -353,6 +401,9 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
                 box = QRectF(-r, -r, 2 * r, 2 * r)
             elif uf >= 0.05:                        # 0.1 uF and up: blue box
                 bl, bw = max(L * 1.1, 4.5 * scale), max(2.5, 2.6 * scale)
+                if bl < L:
+                    p.setPen(QPen(SILVER, max(0.8, 0.5 * scale)))
+                    p.drawLine(QPointF(-L / 2, 0), QPointF(L / 2, 0))
                 p.setPen(Qt.PenStyle.NoPen)
                 p.setBrush(QColor(40, 90, 190))
                 box = QRectF(-bl / 2, -bw / 2, bl, bw)
@@ -360,6 +411,8 @@ def paint_part(p: QPainter, fp: dict, T, scale: float, glow: float = 0.0, select
             else:                                   # small ceramic disc
                 bl = min(L + 0.8 * scale, 5.0 * scale)   # a disc standing on its legs: seen edge-on from above
                 bw = max(2.0, 1.4 * scale)
+                p.setPen(QPen(SILVER, max(0.8, 0.45 * scale)))   # the legs, out to the holes
+                p.drawLine(QPointF(-L / 2, 0), QPointF(L / 2, 0))
                 p.setPen(Qt.PenStyle.NoPen)
                 g = QLinearGradient(0, -bw / 2, 0, bw / 2)
                 g.setColorAt(0, QColor(222, 140, 60))
