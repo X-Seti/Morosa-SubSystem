@@ -1,4 +1,4 @@
-#this belongs in apps/gui/board_view.py - Version: 3
+#this belongs in apps/gui/board_view.py - Version: 4
 # X-Seti - December 24 2026 - Morosa - Board view: the running machine's chips on its board, lit by their work.
 
 """
@@ -39,6 +39,7 @@ from PyQt6.QtWidgets import QCheckBox, QHBoxLayout, QLabel, QPushButton, QScroll
 from apps.board import boards, packages
 from apps.board.chips import chip
 from apps.methods.config import CONFIG
+from apps.gui.workshop_window import WorkshopWindowMixin
 
 LAYOUTS = CONFIG.parent / "boards"                # edited layouts, one JSON file per board
 
@@ -277,17 +278,30 @@ class BoardCanvas(QWidget):
             self.setToolTip(f"{c['name']} - {c['role']} ({c['package']})")
 
 
-class BoardWindow(QWidget):
-    """The board on the left, the chosen chip's page on the right."""
+class BoardWindow(WorkshopWindowMixin, QWidget):
+    """The board on the left, the chosen chip's page on the right. On its own it has the workshop frame;
+    inside the board browser it is a plain page."""
 
-    def __init__(self, machine, preset: str):  #vers 1
+    def __init__(self, machine, preset: str, framed: bool = True):  #vers 2
         super().__init__()
         self.m = machine
         self.b = board_for(preset)
-        self.setWindowTitle(f"Board - {self.b['name'] if self.b else preset}")
+        title = f"Board - {self.b['name'] if self.b else preset}"
+        if framed:
+            self._workshop_init(title)
+        else:
+            self.standalone_mode = False
+        self.setWindowTitle(title)
         self.resize(1180, 640)
-        lo = QHBoxLayout(self)
+        body = QWidget()
+        lo = QHBoxLayout(body)
         lo.setContentsMargins(0, 0, 0, 0)
+        if framed:
+            self._workshop_frame(body)
+        else:
+            outer = QVBoxLayout(self)
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.addWidget(body)
         if self.b is None:
             lo.addWidget(QLabel(f"  No board drawing for the {preset} yet."))
             return

@@ -1,4 +1,4 @@
-#this belongs in apps/gui/board_browser.py - Version: 3
+#this belongs in apps/gui/board_browser.py - Version: 4
 # X-Seti - December 24 2026 - Morosa - Board browser: every board Morosa can show, without a machine running.
 
 """
@@ -24,6 +24,7 @@ from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QSplitter, QStackedWidget, QVBoxLayout, QWidget
 
 from apps.board import boards
+from apps.gui.workshop_window import WorkshopWindowMixin
 
 ORDER = ("A1000", "A500", "A500+", "A2000", "A600", "A3000", "A1200", "A4000", "CD32", "CDTV")
 
@@ -62,15 +63,16 @@ def entries() -> list:  #vers 2
     return out
 
 
-class BoardBrowser(QWidget):
-    """The list of boards and the one chosen."""
+class BoardBrowser(WorkshopWindowMixin, QWidget):
+    """The list of boards and the one chosen, in the workshop frame."""
 
-    def __init__(self, machine=None, select: str = ""):  #vers 1
+    def __init__(self, machine=None, select: str = ""):  #vers 2
         super().__init__()
         self.m = machine
-        self.setWindowTitle("Morosa - Boards")
+        self._workshop_init("Morosa - Boards")
         self.resize(1500, 900)
-        lo = QHBoxLayout(self)
+        body = QWidget()
+        lo = QHBoxLayout(body)
         lo.setContentsMargins(0, 0, 0, 0)
         split = QSplitter()
         left = QWidget()
@@ -96,6 +98,7 @@ class BoardBrowser(QWidget):
         split.addWidget(self.stack)
         split.setSizes([300, 1200])
         lo.addWidget(split)
+        self._workshop_frame(body)
         self.pages = {}
         row = 0
         want = select.upper().replace("AMIGA", "").strip()
@@ -114,14 +117,14 @@ class BoardBrowser(QWidget):
                 from apps.gui.board_view import real_board
                 from apps.gui.pcb_view import PcbWindow
                 r = real_board(preset)
-                page = PcbWindow(self.m, r["path"], r["title"], r.get("netlist", ""), r.get("parts", ""), r.get("note", ""))
+                page = PcbWindow(self.m, r["path"], r["title"], r.get("netlist", ""), r.get("parts", ""), r.get("note", ""), framed=False)
             elif kind == "fetch":
                 page = self._fetch_page(row, key)
             elif kind == "credits":
                 page = _credits_page()
             else:
                 from apps.gui.board_view import BoardWindow
-                page = BoardWindow(self.m, preset)
+                page = BoardWindow(self.m, preset, framed=False)
             self.pages[row] = page
             self.stack.addWidget(page)
         self.stack.setCurrentWidget(self.pages[row])

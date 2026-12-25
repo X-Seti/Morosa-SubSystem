@@ -54,3 +54,6 @@ Every real board's author, source and licence is in [BOARDS.md](BOARDS.md) (and 
 the board browser).
 
 **Trace mode:** click any pin on a real board to see where it goes. The board dims, the net is drawn over everything with a ring and a part.pin label on each pin it reaches (dashed where it runs underneath), and the side panel lists them; click one to jump there. Shift-click pins to follow several nets at once, Esc to let go.
+
+**Turning the board:** the turn buttons in the titlebar, or `[` and `]`, turn the view 90 degrees either way. The board windows use the same frame and App Settings theme as the IMG Factory workshops (Theme button in the titlebar).
+

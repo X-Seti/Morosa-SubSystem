@@ -1,4 +1,4 @@
-#this belongs in apps/gui/pcb_view.py - Version: 7
+#this belongs in apps/gui/pcb_view.py - Version: 8
 # X-Seti - December 24 2026 - Morosa - The real board: a KiCad layout with every trace, pour and part, live.
 
 """
@@ -16,6 +16,8 @@ Live signals colours the traces Morosa knows a level for: red high, blue low (ap
 # __init__
 # fit
 # light
+# place
+# turn
 # paintEvent
 # pick
 # tick
@@ -27,6 +29,12 @@ Live signals colours the traces Morosa knows a level for: red high, blue low (ap
 # _page_part
 # _page_net
 # _refresh
+# _show_about
+# _titlebar_actions
+# _titlebar_menu
+##functions -
+# _turn_icon
+# _fit_icon
 
 import html
 import math
@@ -39,6 +47,7 @@ from PyQt6.QtWidgets import (QCheckBox, QHBoxLayout, QLabel, QLineEdit, QPushBut
 
 from apps.board import kicad, packages, parts, pcb_render, signals
 from apps.board.chips import chip
+from apps.gui.workshop_window import WorkshopWindowMixin
 
 
 KINDS = {"R": "Resistor", "C": "Capacitor", "D": "Diode", "Q": "Transistor", "U": "Chip", "Y": "Crystal",
@@ -101,16 +110,55 @@ class PcbCanvas(QWidget):
         self.live, self.levels = True, {}
         self.colours = frozenset()                  # signal classes coloured in the overlay
         self.bottom = False                         # looking at the underside
+        self.rot = 0                                # the view turned 0, 90, 180 or 270 degrees clockwise
         self.redraw = QTimer(self)
         self.redraw.setSingleShot(True)
         self.redraw.timeout.connect(self._render)
         self.setMinimumSize(600, 420)
         self.setMouseTracking(True)
 
-    def fit(self) -> None:  #vers 1
+    def _span(self):  #vers 1
+        """The board's width and height in millimetres as it lies on screen (turned or not)."""
         x0, y0, x1, y1 = self.b["box"]
-        self.zoom = min((self.width() - 20) / (x1 - x0), (self.height() - 20) / (y1 - y0))
-        self.ox, self.oy = (self.width() - (x1 - x0) * self.zoom) / 2, (self.height() - (y1 - y0) * self.zoom) / 2
+        w, h = x1 - x0, y1 - y0
+        return (h, w) if self.rot in (90, 270) else (w, h)
+
+    def fit(self) -> None:  #vers 2
+        w, h = self._span()
+        self.zoom = min((self.width() - 20) / w, (self.height() - 20) / h)
+        self.ox, self.oy = (self.width() - w * self.zoom) / 2, (self.height() - h * self.zoom) / 2
+        self._render()
+
+    def _turn(self, u: float, v: float):  #vers 1
+        """Board pixels (unturned, top-left at 0,0) to the view's turn, its top-left still at 0,0."""
+        x0, y0, x1, y1 = self.b["box"]
+        W, H = (x1 - x0) * self.zoom, (y1 - y0) * self.zoom
+        return {0: (u, v), 90: (H - v, u), 180: (W - u, H - v), 270: (v, W - u)}[self.rot]
+
+    def _unturn(self, a: float, b: float):  #vers 1
+        x0, y0, x1, y1 = self.b["box"]
+        W, H = (x1 - x0) * self.zoom, (y1 - y0) * self.zoom
+        return {0: (a, b), 90: (b, H - a), 180: (W - a, H - b), 270: (W - b, a)}[self.rot]
+
+    def place(self, x: float, y: float, at: QPointF) -> None:  #vers 1
+        """Move the view so board point (mm) x, y sits at view point at."""
+        self.ox, self.oy = 0.0, 0.0
+        p = self.to_px(x, y)
+        self.ox, self.oy = at.x() - p.x(), at.y() - p.y()
+
+    def turn(self, by: int) -> None:  #vers 1
+        """Turn the view by +90 (clockwise) or -90, keeping the middle of the view where it is."""
+        mid = QPointF(self.width() / 2, self.height() / 2)
+        x, y = self.to_mm(mid)
+        x0, y0, x1, y1 = self.b["box"]
+        whole = all(self.rect().adjusted(-2, -2, 2, 2).contains(self.to_px(a, c).toPoint())
+                    for a, c in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)))   # the whole board was in view
+        self.rot = (self.rot + by) % 360
+        self.boxes = {}
+        if whole:
+            self.fit()
+            return
+        self.place(x, y, mid)
         self._render()
 
     def resizeEvent(self, e) -> None:  #vers 2
@@ -130,31 +178,36 @@ class PcbCanvas(QWidget):
         img.fill(QColor(30, 30, 32))
         p = QPainter(img)
         p.setClipRect(QRectF(0, 0, self.width(), self.height()))
-        boxes = pcb_render.paint(p, self.b, self.zoom, self.ox, self.oy, self.lit, None, tuple(self.layers), True, self.sel,
+        W, H = (self.b["box"][2] - x0) * self.zoom, (self.b["box"][3] - y0) * self.zoom
+        p.translate(self.ox, self.oy)               # the view's turn: the board drawn at 0,0, then turned into place
+        p.translate(*{0: (0, 0), 90: (H, 0), 180: (W, H), 270: (0, W)}[self.rot])
+        p.rotate(self.rot)
+        boxes = pcb_render.paint(p, self.b, self.zoom, 0.0, 0.0, self.lit, None, tuple(self.layers), True, self.sel,
                                  self.colours, self.bottom, tuple(self.trace), self.origin, self.dim)
         p.end()
         self.cache, self.cache_scale, self.cache_at = img, self.zoom, (self.ox, self.oy)
         z = self.zoom
         x1 = self.b["box"][2]
         if self.bottom:                             # boxes kept in board millimetres, whichever side is shown
-            self.boxes = {r: QRectF(x1 - (b.right() - self.ox) / z, (b.y() - self.oy) / z + y0, b.width() / z, b.height() / z)
+            self.boxes = {r: QRectF(x1 - b.right() / z, b.y() / z + y0, b.width() / z, b.height() / z)
                           for r, b in boxes.items()}
         else:
-            self.boxes.update({r: QRectF((b.x() - self.ox) / z + x0, (b.y() - self.oy) / z + y0, b.width() / z, b.height() / z)
+            self.boxes.update({r: QRectF(b.x() / z + x0, b.y() / z + y0, b.width() / z, b.height() / z)
                                for r, b in boxes.items()})
         self.update()
 
-    def to_mm(self, pos):  #vers 2
+    def to_mm(self, pos):  #vers 3
         x0, y0, x1, _ = self.b["box"]
+        u, v = self._unturn(pos.x() - self.ox, pos.y() - self.oy)
         if self.bottom:
-            return x1 - (pos.x() - self.ox) / self.zoom, (pos.y() - self.oy) / self.zoom + y0
-        return (pos.x() - self.ox) / self.zoom + x0, (pos.y() - self.oy) / self.zoom + y0
+            return x1 - u / self.zoom, v / self.zoom + y0
+        return u / self.zoom + x0, v / self.zoom + y0
 
-    def to_px(self, x, y):  #vers 2
+    def to_px(self, x, y):  #vers 3
         x0, y0, x1, _ = self.b["box"]
-        if self.bottom:
-            return QPointF(self.ox + (x1 - x) * self.zoom, self.oy + (y - y0) * self.zoom)
-        return QPointF(self.ox + (x - x0) * self.zoom, self.oy + (y - y0) * self.zoom)
+        u = ((x1 - x) if self.bottom else (x - x0)) * self.zoom
+        a, b = self._turn(u, (y - y0) * self.zoom)
+        return QPointF(self.ox + a, self.oy + b)
 
     def light(self, nets, origin=None, add=False) -> None:  #vers 2
         """Trace nets: the board dims and each net is drawn over everything. add (shift-click) follows one more,
@@ -176,16 +229,15 @@ class PcbCanvas(QWidget):
         """Bring a board point (mm) to the middle of the view, zooming in if asked."""
         if zoom:
             self.zoom = max(self.zoom, zoom)
-        x0, y0, x1, _ = self.b["box"]
-        sx = (x1 - x) if self.bottom else (x - x0)
-        self.ox = self.width() / 2 - sx * self.zoom
-        self.oy = self.height() / 2 - (y - y0) * self.zoom
+        self.place(x, y, QPointF(self.width() / 2, self.height() / 2))
         self._render()
 
     def keyPressEvent(self, e) -> None:  #vers 1
         if e.key() == Qt.Key.Key_Escape:            # Esc lets go of the trace
             self.light(())
             self.on_clear()
+        elif e.key() in (Qt.Key.Key_BracketLeft, Qt.Key.Key_BracketRight):   # [ and ] turn the view
+            self.turn(-90 if e.key() == Qt.Key.Key_BracketLeft else 90)
         else:
             super().keyPressEvent(e)
 
@@ -261,9 +313,7 @@ class PcbCanvas(QWidget):
         f = 1.25 if e.angleDelta().y() > 0 else 0.8
         mx, my = self.to_mm(e.position())
         self.zoom = max(0.5, min(60.0, self.zoom * f))
-        x0, y0, _, _ = self.b["box"]
-        self.ox = e.position().x() - (mx - x0) * self.zoom
-        self.oy = e.position().y() - (my - y0) * self.zoom
+        self.place(mx, my, e.position())            # the point under the pointer stays there
         self.update()
         self.redraw.start(160)
 
@@ -303,11 +353,18 @@ class PcbCanvas(QWidget):
         self.fit()
 
 
-class PcbWindow(QWidget):
-    """The real board on the left, the chosen part's or net's page on the right."""
+class PcbWindow(WorkshopWindowMixin, QWidget):
+    """The real board on the left, the chosen part's or net's page on the right. On its own it has the
+    workshop frame (titlebar, gadgets, App Settings theme); inside the board browser it is a plain page."""
 
-    def __init__(self, machine, path: str, title: str = "", netlist: str = "", parts: str = "", note: str = ""):  #vers 2
+    def __init__(self, machine, path: str, title: str = "", netlist: str = "", parts: str = "", note: str = "",
+                 framed: bool = True):  #vers 3
         super().__init__()
+        self.framed = framed
+        if framed:
+            self._workshop_init(f"Board - {title or Path(path).name}")
+        else:
+            self.standalone_mode = False
         self.m = machine
         self.b = kicad.load(path)
         if netlist or parts:                        # a board whose KiCad file lost its net or part names
@@ -316,7 +373,8 @@ class PcbWindow(QWidget):
         self.setWindowTitle(f"Board - {title or Path(path).name}")
         self.resize(1400, 860)
         self.fps = {f["ref"]: f for f in self.b["footprints"]}
-        lo = QHBoxLayout(self)
+        body = QWidget()
+        lo = QHBoxLayout(body)
         lo.setContentsMargins(0, 0, 0, 0)
         split = QSplitter()
         self.canvas = PcbCanvas(self.b, self._page_part, self._page_net, machine)
@@ -336,6 +394,12 @@ class PcbWindow(QWidget):
         clear.setToolTip("Let go of the traced nets (Esc)")
         clear.clicked.connect(lambda: (self.canvas.light(()), self._page_none()))
         tools.addWidget(clear)
+        for text, by, tip in (("\u21ba 90", -90, "Turn the view 90 degrees anticlockwise ( [ )"),
+                              ("\u21bb 90", 90, "Turn the view 90 degrees clockwise ( ] )")):
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(lambda _c=False, d=by: self.canvas.turn(d))
+            tools.addWidget(b)
         self.canvas.on_clear = self._page_none
         sl.addLayout(tools)
         lay = QHBoxLayout()
@@ -388,11 +452,54 @@ class PcbWindow(QWidget):
         split.addWidget(side)
         split.setSizes([1000, 400])
         lo.addWidget(split)
+        if framed:
+            self._workshop_frame(body)
+        else:
+            outer = QVBoxLayout(self)
+            outer.setContentsMargins(0, 0, 0, 0)
+            outer.addWidget(body)
         self.part = None
         self._page_none()
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh)
         self.timer.start(100)
+
+    def _titlebar_actions(self, layout) -> None:  #vers 1
+        """Titlebar: turn the view, fit the board."""
+        layout.addWidget(self._tb_button(lambda s, c: _turn_icon(s, c, -1), "", "Turn the view 90 degrees anticlockwise ( [ )",
+                                         lambda: self.canvas.turn(-90)))
+        layout.addWidget(self._tb_button(lambda s, c: _turn_icon(s, c, 1), "", "Turn the view 90 degrees clockwise ( ] )",
+                                         lambda: self.canvas.turn(90)))
+        layout.addWidget(self._tb_button(lambda s, c: _fit_icon(s, c), "", "Fit the board in the view (double-click it)",
+                                         self.canvas.fit))
+
+    def _titlebar_menu(self, menu) -> None:  #vers 1
+        """The Menu drop-down: the view, the trace, export, credits, App Settings."""
+        menu.addAction("Turn left 90\u00b0\t[", lambda: self.canvas.turn(-90))
+        menu.addAction("Turn right 90\u00b0\t]", lambda: self.canvas.turn(90))
+        menu.addAction("Fit the board", self.canvas.fit)
+        menu.addSeparator()
+        menu.addAction("Clear the trace\tEsc", lambda: (self.canvas.light(()), self._page_none()))
+        menu.addAction("Export SVG ...", self._export_svg)
+        menu.addAction("Credits and licences ...", self._show_about)
+        menu.addSeparator()
+        menu.addAction("App Settings ...", self._launch_theme_settings)
+        menu.addSeparator()
+        menu.addAction("Close", self.close)
+
+    def _show_about(self) -> None:  #vers 1
+        """Where this board's layout comes from, who drew it, and its licence."""
+        from PyQt6.QtWidgets import QMessageBox
+        try:
+            from apps.board import sources
+            text = sources.credits_markdown()
+        except Exception as e:
+            text = f"Board credits could not be read: {e}"
+        box = QMessageBox(self)
+        box.setWindowTitle("Board credits and licences")
+        box.setTextFormat(Qt.TextFormat.MarkdownText)
+        box.setText((self.note + "\n\n" if self.note else "") + text)
+        box.exec()
 
     def _colour_panel(self, sl) -> None:  #vers 1
         """Signal colours: an overlay on the real board, one switch per kind of signal."""
@@ -435,12 +542,12 @@ class PcbWindow(QWidget):
         if path:
             export_svg(self.b, path, self.canvas.lit, tuple(self.canvas.layers))
 
-    def _flip(self, on: bool) -> None:  #vers 1
+    def _flip(self, on: bool) -> None:  #vers 2
         c = self.canvas
+        mid = QPointF(c.width() / 2, c.height() / 2)
+        x, y = c.to_mm(mid)                         # keep the same part of the board under the middle of the view
         c.bottom, c.boxes = on, {}
-        x0, _, x1, _ = self.b["box"]                # keep the same part of the board under the middle of the view
-        mx = (c.width() / 2 - c.ox) / c.zoom
-        c.ox = c.width() / 2 - ((x1 - x0) - mx) * c.zoom
+        c.place(x, y, mid)
         c._render()
 
     def _layer(self, name: str, on: bool) -> None:  #vers 1
@@ -579,3 +686,40 @@ class PcbWindow(QWidget):
                     + "".join(f"<tr><td valign='top'><b>{html.escape(n)}</b>&nbsp;&nbsp;</td><td>{html.escape(v)}</td></tr>" for n, v in regs)
                     + "</table><br>")
         self.table.setText(rows + self._pins(fp))
+
+
+def _turn_icon(size: int, colour: str, way: int):  #vers 1
+    """A curved arrow for turning the view: way -1 anticlockwise, +1 clockwise."""
+    from PyQt6.QtGui import QIcon, QPainterPath, QPixmap
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    pen = QPen(QColor(colour), max(1.5, size / 11))
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    p.setPen(pen)
+    m = size * 0.2
+    r = QRectF(m, m, size - 2 * m, size - 2 * m)
+    p.drawArc(r, 90 * 16, way * -270 * 16)          # three quarters round, from the top
+    tip = QPointF(size / 2, m)
+    d = size * 0.17
+    p.drawLine(tip, tip + QPointF(-way * d, -d))
+    p.drawLine(tip, tip + QPointF(-way * d, d))
+    p.end()
+    return QIcon(pm)
+
+
+def _fit_icon(size: int, colour: str):  #vers 1
+    """Four corners: fit the board in the view."""
+    from PyQt6.QtGui import QIcon, QPixmap
+    pm = QPixmap(size, size)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(QPen(QColor(colour), max(1.5, size / 11)))
+    m, k = size * 0.18, size * 0.28
+    for x, y, dx, dy in ((m, m, 1, 1), (size - m, m, -1, 1), (m, size - m, 1, -1), (size - m, size - m, -1, -1)):
+        p.drawLine(QPointF(x, y), QPointF(x + dx * k, y))
+        p.drawLine(QPointF(x, y), QPointF(x, y + dy * k))
+    p.end()
+    return QIcon(pm)
